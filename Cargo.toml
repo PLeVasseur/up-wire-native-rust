@@ -4,12 +4,14 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
+repository = "https://github.com/PLeVasseur/up-wire-native-rust"
+readme = "README.md"
 description = "Native in-place uProtocol wire using the shared core's agreed layouts"
 publish = false
 
 [dependencies]
-up-rust-core = { git = "https://github.com/PLeVasseur/up-rust.git", rev = "20ed116605551fa96fa5bdf8f7ded57e75eae13f" }
-up-rust-macros = { git = "https://github.com/PLeVasseur/up-rust.git", rev = "20ed116605551fa96fa5bdf8f7ded57e75eae13f" }
+up-rust-core = { git = "https://github.com/PLeVasseur/up-rust.git", rev = "204eaa24cde3378620f5883a49881bbd7b4fabb4" }
+up-rust-macros = { git = "https://github.com/PLeVasseur/up-rust.git", rev = "204eaa24cde3378620f5883a49881bbd7b4fabb4" }
 
 [workspace]
 

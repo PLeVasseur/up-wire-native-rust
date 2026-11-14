@@ -5,6 +5,12 @@ The native wire crate exposes the shared core's existing `NativeWire`,
 to the same `up-rust` commit. There is one native mode and one set of payload
 ownership rules across LoLa and iceoryx2.
 
+This is an experimental standalone crate. The current core and macros both pin
+[`204eaa24`](https://github.com/PLeVasseur/up-rust/commit/204eaa24cde3378620f5883a49881bbd7b4fabb4).
+Host compile checks passed on stable, Rust 1.88 and Rust 1.100; supported
+middleware/target configurations still need their own admission. Unsupported
+transport routes remain refused during setup. No crates.io release is enabled.
+
 ```text
 application's decorated payload
             │
@@ -103,3 +109,14 @@ type identity, same-storage initialization/borrowing, full-digest rejection,
 and the C/C++ fixture. They do not replay earlier core evidence or establish
 the transports' runtime allocation, loan cancellation, QoS, G1/G2/G4, target
 ABI, recovery, or deployment acceptance.
+
+The focused Rust compatibility target is:
+
+```sh
+cargo +1.88.0 check --locked --test public_roles
+cargo +1.100.0 check --locked --test public_roles
+```
+
+These commands compile the public-role target without executing it. Rust 1.88
+remains the declared minimum; the 1.100 check is an additional compatibility lane.
+The crate is licensed under [Apache-2.0](LICENSE); see [NOTICE.md](NOTICE.md).
