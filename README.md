@@ -1,0 +1,105 @@
+# up-wire-native
+
+The native wire crate exposes the shared core's existing `NativeWire`,
+`StablePayload`, `StablePayloadInit`, and `ZeroSlot`. Core and derives are pinned
+to the same `up-rust` commit. There is one native mode and one set of payload
+ownership rules across LoLa and iceoryx2.
+
+```text
+application's decorated payload
+            │
+       up-wire-native
+   existing derives + NativeWire
+            │
+        up-rust-core
+ descriptor/agreement + in-place roles
+            │
+     LoLa or iceoryx2 adapter
+    loan → initialize → publish
+    receive owner → typed borrow
+```
+
+The library is `no_std`, imports no allocator, and forbids handwritten unsafe
+code. The proc-macro dependency runs on the build host. This package does not
+add a runtime, executor, queue, serializer, or a second copy of the SDK.
+
+## Existing struct derives
+
+```rust
+#[repr(C)]
+#[derive(up_wire_native::StablePayload, up_wire_native::StablePayloadInit)]
+#[stable_payload(type_name = "vehicle.Speed", revision = 1, crate = "up_wire_native")]
+struct Speed {
+    millimetres_per_second: u32,
+}
+```
+
+The native `.wire(...)` selects the core's sealed `InPlace` mode. This is the
+real application shape compiled in `tests/public_roles.rs`:
+
+```rust,ignore
+let prepared = Publisher::<Telemetry>::on(&setup, &uris, 0x8001)
+    .wire(NativeWire::new(agreement))
+    .build()?;
+let runtime = setup.enter_runtime()?;
+let publisher = prepared.activate(&runtime)?;
+
+publisher.publish_in_place(|loan| {
+    loan.into_initializer()
+        .sequence(42)
+        .temperature_milli_c(-12_500)
+        .status(2)
+        .reserved_fill_with(|_| 0)
+        .finish()
+})?;
+
+// The transport's receive owner remains alive through this borrow.
+let received = subscriber.try_recv()?;
+if let Some(received) = received {
+    let value = received.payload()?;
+    use_value(value);
+}
+```
+
+The selected binding must actually implement the native loan/receive contracts.
+The code shape alone does not qualify a middleware implementation.
+
+## C and C++ boundary
+
+Native carriage shares an in-memory representation. Peers require an agreed
+target ABI, byte order, full type descriptor and generation, plus transport-owned
+storage with correct lifetime and synchronization. `repr(C)` alone establishes
+none of the peer/ownership agreement. Different ABIs use a copying route under
+the accepted product contract; this crate does not reinterpret them.
+
+`tests/cross_language/telemetry.h` describes the same fixed-layout fixture as
+`tests/common/mod.rs`. C11 and C++17 compile-time checks validate its size,
+alignment and every field offset. The fixture uses fixed-width integers and
+explicit reserved bytes; every bit pattern is valid. The C/C++ writer and Rust
+example emit the same host-native 12-byte value for comparison. That check is
+host fixture evidence, not deployment, target, transport or ASIL qualification.
+
+The shared SDK's `up-native-profile` tooling remains the owner of inventory,
+full agreement hashes, generation history and independently provisioned peer
+admission. This package does not mint a new agreement protocol. A shortened
+four-byte type token is accepted only after the core validates the full
+descriptor digest; the focused test changes a digest byte outside that token
+and requires refusal.
+
+## Enum limitation
+
+The pinned `StablePayload`, `StablePayloadInit`, and `ZeroSlot` derives support
+structs and explicitly reject enums/unions. Existing history also rejected
+enums. The UI fixture preserves that boundary rather than claiming support.
+Native any-bits policy uses an integer tag in the shared struct with a checked
+application getter. A Rust enum with restricted discriminants needs a reviewed
+common-core design and complete identity/validity treatment; the wire crate
+does not privately add such support.
+
+## Evidence scope
+
+New checks cover the crate re-exports, existing macro expansion, native role
+type identity, same-storage initialization/borrowing, full-digest rejection,
+and the C/C++ fixture. They do not replay earlier core evidence or establish
+the transports' runtime allocation, loan cancellation, QoS, G1/G2/G4, target
+ABI, recovery, or deployment acceptance.
