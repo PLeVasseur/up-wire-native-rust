@@ -6,10 +6,20 @@ to the same `up-rust` commit. There is one native mode and one set of payload
 ownership rules across LoLa and iceoryx2.
 
 This is an experimental standalone crate. The current core and macros both pin
-[`204eaa24`](https://github.com/PLeVasseur/up-rust/commit/204eaa24cde3378620f5883a49881bbd7b4fabb4).
-Host compile checks passed on stable, Rust 1.88 and Rust 1.100; supported
-middleware/target configurations still need their own admission. Unsupported
-transport routes remain refused during setup. No crates.io release is enabled.
+[`02c6340`](https://github.com/PLeVasseur/up-rust/commit/02c6340115f089dd13552f3a03ba30de1d98d8b4) on the
+experimental `codex/allocator-mcu-spike` branch. At this pin, locked library
+checks passed with stable 1.98.1, Rust 1.88.0 and Rust 1.100.0, and the
+`public_roles` target compiled with Rust 1.88.0, on an aarch64 macOS host;
+supported middleware/target configurations still need their own admission.
+Unsupported transport routes remain refused during setup. No crates.io release
+is enabled.
+
+On macOS and Linux this SDK revision selects its host execution model
+automatically. For `aarch64-apple-darwin`, `aarch64-unknown-linux-gnu` and
+`x86_64-unknown-linux-gnu` it also builds a small deadline C shim with the native
+`clang` and `ar` (cross-compiling the shim is not supported), and a Linux x86-64
+build must target a CX16 minimum ISA, for example `-C target-feature=+cmpxchg16b`.
+See the [SDK core README](https://github.com/PLeVasseur/up-rust/blob/02c6340115f089dd13552f3a03ba30de1d98d8b4/core/README.md).
 
 ```text
 application's decorated payload
