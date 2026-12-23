@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+name = "up-wire-native-proofs"
+version = "0.1.0"
+defaultTargets = ["UpWireNativeCoreAllProofs"]
+
+[[require]]
+name = "aeneas"
+path = "../tc/aeneas/backends/lean"
+
+[[lean_lib]]
+name = "UPProtocol"
+
+[[lean_lib]]
+name = "UpWireNative"
+globs = ["UpWireNative.+"]
+
+[[lean_lib]]
+name = "UpWireNativeCore"
+globs = ["UpWireNativeCore.+"]
+
+[[lean_lib]]
+name = "UpWireNativeCoreAllProofs"

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# A05 production mutant: PendingArrival::postcopy accepts an image that is shorter than the
+# admitted payload length (the r2 defect: 55 octets against 56-octet metadata). The specification
+# judges the frame's own bytes, so a truncated image has no accepted result.
+--- a/src/arrival.rs
++++ b/src/arrival.rs
+@@ -181,7 +181,7 @@
+         self,
+         image: &'i [u8],
+     ) -> Result<AdmittedArrival<'i>, (Self, NativeWireError)> {
+-        if image.len() as u64 != self.frame.payload_len {
++        if image.len() as u64 > self.frame.payload_len {
+             return Err((self, NativeWireError::Length));
+         }
+         let extent = self.extent;

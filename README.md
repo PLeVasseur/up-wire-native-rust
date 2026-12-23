@@ -12,6 +12,19 @@ depends on this repository.
 **PRODUCTION = NO-GO · SILICON_QUALIFICATION = NO-GO · ASIL-B = NO-GO.** No qualified
 toolchain build, ECU silicon or safety case exists yet.
 
+## Admission and custody
+
+All four profiles support screening and native admission. A pending arrival is
+consumed on completion. A failed post-copy check returns it with the error so
+the caller can correct the image. A screened Plain value can then be consumed
+by `NativeLease::issue_plain`. Protected Topic, Request and Response admissions
+return `BorrowError::ProtectedProfile` at issuance. Their layout checks provide
+no wire verification. Protected lending requires a verifier that checks the
+exact admitted image and route, outside this dependency-free slice.
+
+A fresh screen starts a separate event. The deployment remains responsible
+for the physical storage ledger and for the truth of the supplied evidence.
+
 ## Layout
 
 | Path | Contents |

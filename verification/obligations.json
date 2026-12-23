@@ -1,0 +1,945 @@
+{
+ "schema": "up-verify-harness-obligations-v1",
+ "spec_prefix": "UPProtocol.Spec",
+ "witness_module": "UpWireNativeCore.Witness",
+ "obligations": [
+  {
+   "rust": "profile::AccessBranch::clone",
+   "theorem": "UpWireNativeCore.Headline.access_branch_clone_anchored",
+   "function": "UpWireNativeCore.profile.AccessBranch.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Branch",
+   "witness": "UpWireNativeCore.Witness.access_branch_clone_w"
+  },
+  {
+   "rust": "profile::AccessBranch::eq",
+   "theorem": "UpWireNativeCore.Headline.access_branch_eq_anchored",
+   "function": "UpWireNativeCore.profile.AccessBranch.Insts.CoreCmpPartialEqAccessBranch.eq",
+   "spec": "UPProtocol.Wires.Native.Branch",
+   "witness": "UpWireNativeCore.Witness.access_branch_eq_w"
+  },
+  {
+   "rust": "layout::AccessEvidence::clone",
+   "theorem": "UpWireNativeCore.Headline.access_evidence_clone_anchored",
+   "function": "UpWireNativeCore.layout.AccessEvidence.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.access_evidence_clone_w"
+  },
+  {
+   "rust": "view::AccessPath::clone",
+   "theorem": "UpWireNativeCore.Headline.access_path_clone_anchored",
+   "function": "UpWireNativeCore.view.AccessPath.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Path",
+   "witness": "UpWireNativeCore.Witness.access_path_clone_w"
+  },
+  {
+   "rust": "view::AccessPath::is_eligible",
+   "theorem": "UpWireNativeCore.Headline.access_path_is_eligible_refines",
+   "function": "UpWireNativeCore.view.AccessPath.impl.is_eligible",
+   "spec": "UPProtocol.Wires.Native.eligiblePath",
+   "witness": "UpWireNativeCore.Witness.access_path_is_eligible_w"
+  },
+  {
+   "rust": "view::AccessPath::judged_address",
+   "theorem": "UpWireNativeCore.Headline.access_path_judged_address_refines",
+   "function": "UpWireNativeCore.view.AccessPath.impl.judged_address",
+   "spec": "UPProtocol.Wires.Native.judgedAddress",
+   "witness": "UpWireNativeCore.Witness.access_path_judged_address_w"
+  },
+  {
+   "rust": "view::AccessPath::permits",
+   "theorem": "UpWireNativeCore.Headline.access_path_permits_refines",
+   "function": "UpWireNativeCore.view.AccessPath.impl.permits",
+   "spec": "UPProtocol.Wires.Native.permitted",
+   "witness": "UpWireNativeCore.Witness.access_path_permits_w"
+  },
+  {
+   "rust": "arrival::AdmittedArrival::branch",
+   "theorem": "UpWireNativeCore.Headline.admitted_arrival_branch_refines",
+   "function": "UpWireNativeCore.arrival.AdmittedArrival.impl.branch",
+   "spec": "UPProtocol.Wires.Native.Branch",
+   "witness": "UpWireNativeCore.Witness.admitted_arrival_branch_w"
+  },
+  {
+   "rust": "arrival::AdmittedArrival::header_len",
+   "theorem": "UpWireNativeCore.Headline.admitted_arrival_header_len_refines",
+   "function": "UpWireNativeCore.arrival.AdmittedArrival.impl.header_len",
+   "spec": "UPProtocol.Wires.Native.header",
+   "witness": "UpWireNativeCore.Witness.admitted_arrival_header_len_w"
+  },
+  {
+   "rust": "arrival::AdmittedArrival::image",
+   "theorem": "UpWireNativeCore.Headline.admitted_arrival_image_refines",
+   "function": "UpWireNativeCore.arrival.AdmittedArrival.impl.image",
+   "spec": "UPProtocol.Wires.Native.Frame",
+   "witness": "UpWireNativeCore.Witness.admitted_arrival_image_w"
+  },
+  {
+   "rust": "arrival::AdmittedArrival::is_screened",
+   "theorem": "UpWireNativeCore.Headline.admitted_arrival_is_screened_refines",
+   "function": "UpWireNativeCore.arrival.AdmittedArrival.impl.is_screened",
+   "spec": "UPProtocol.Wires.Native.Screened",
+   "witness": "UpWireNativeCore.Witness.admitted_arrival_is_screened_w"
+  },
+  {
+   "rust": "arrival::AdmittedArrival::key",
+   "theorem": "UpWireNativeCore.Headline.admitted_arrival_key_refines",
+   "function": "UpWireNativeCore.arrival.AdmittedArrival.impl.key",
+   "spec": "UPProtocol.Wires.Native.key",
+   "witness": "UpWireNativeCore.Witness.admitted_arrival_key_w"
+  },
+  {
+   "rust": "arrival::AdmittedArrival::layout",
+   "theorem": "UpWireNativeCore.Headline.admitted_arrival_layout_refines",
+   "function": "UpWireNativeCore.arrival.AdmittedArrival.impl.layout",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.admitted_arrival_layout_w"
+  },
+  {
+   "rust": "arrival::AdmittedArrival::profile",
+   "theorem": "UpWireNativeCore.Headline.admitted_arrival_profile_refines",
+   "function": "UpWireNativeCore.arrival.AdmittedArrival.impl.profile",
+   "spec": "UPProtocol.Wires.Native.Mode",
+   "witness": "UpWireNativeCore.Witness.admitted_arrival_profile_w"
+  },
+  {
+   "rust": "profile::AdmittedExtent::branch",
+   "theorem": "UpWireNativeCore.Headline.admitted_extent_branch_refines",
+   "function": "UpWireNativeCore.profile.AdmittedExtent.impl.branch",
+   "spec": "UPProtocol.Wires.Native.AdmittedExtent.branch",
+   "witness": "UpWireNativeCore.Witness.admitted_extent_branch_w"
+  },
+  {
+   "rust": "profile::AdmittedExtent::clone",
+   "theorem": "UpWireNativeCore.Headline.admitted_extent_clone_anchored",
+   "function": "UpWireNativeCore.profile.AdmittedExtent.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.AdmittedExtent",
+   "witness": "UpWireNativeCore.Witness.admitted_extent_clone_w"
+  },
+  {
+   "rust": "profile::AdmittedExtent::eq",
+   "theorem": "UpWireNativeCore.Headline.admitted_extent_eq_anchored",
+   "function": "UpWireNativeCore.profile.AdmittedExtent.Insts.CoreCmpPartialEqAdmittedExtent.eq",
+   "spec": "UPProtocol.Wires.Native.AdmittedExtent",
+   "witness": "UpWireNativeCore.Witness.admitted_extent_eq_w"
+  },
+  {
+   "rust": "view::ArrivalFrame::storage_ok",
+   "theorem": "UpWireNativeCore.Headline.arrival_frame_storage_ok_refines",
+   "function": "UpWireNativeCore.view.ArrivalFrame.impl.storage_ok",
+   "spec": "UPProtocol.Wires.Native.storageOK",
+   "witness": "UpWireNativeCore.Witness.arrival_frame_storage_ok_w"
+  },
+  {
+   "rust": "lease::BorrowError::clone",
+   "theorem": "UpWireNativeCore.Headline.borrow_error_clone_anchored",
+   "function": "UpWireNativeCore.lease.BorrowError.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Refusal",
+   "witness": "UpWireNativeCore.Witness.borrow_error_clone_w"
+  },
+  {
+   "rust": "arrival::CallTieCheck::clone",
+   "theorem": "UpWireNativeCore.Headline.call_tie_check_clone_anchored",
+   "function": "UpWireNativeCore.arrival.CallTieCheck.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Rpc.correlate",
+   "witness": "UpWireNativeCore.Witness.call_tie_check_clone_w"
+  },
+  {
+   "rust": "copy_plan::CopyMechanism::clone",
+   "theorem": "UpWireNativeCore.Headline.copy_mechanism_clone_anchored",
+   "function": "UpWireNativeCore.copy_plan.CopyMechanism.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Transport",
+   "witness": "UpWireNativeCore.Witness.copy_mechanism_clone_w"
+  },
+  {
+   "rust": "copy_plan::CopyPlan::clone",
+   "theorem": "UpWireNativeCore.Headline.copy_plan_clone_anchored",
+   "function": "UpWireNativeCore.copy_plan.CopyPlan.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.AdmittedExtent",
+   "witness": "UpWireNativeCore.Witness.copy_plan_clone_w"
+  },
+  {
+   "rust": "copy_plan::CopyPlan::copied_payload_bytes",
+   "theorem": "UpWireNativeCore.Headline.copy_plan_copied_payload_bytes_refines",
+   "function": "UpWireNativeCore.copy_plan.CopyPlan.impl.copied_payload_bytes",
+   "spec": "UPProtocol.Wires.Native.copyTrace",
+   "witness": "UpWireNativeCore.Witness.copy_plan_copied_payload_bytes_w"
+  },
+  {
+   "rust": "copy_plan::CopyPlan::record",
+   "theorem": "UpWireNativeCore.Headline.copy_plan_record_anchored",
+   "function": "UpWireNativeCore.copy_plan.CopyPlan.impl.record",
+   "spec": "UPProtocol.Wires.Native.AdmittedExtent",
+   "witness": "UpWireNativeCore.Witness.copy_plan_record_w"
+  },
+  {
+   "rust": "copy_plan::CopyPlan::staged_header_bytes",
+   "theorem": "UpWireNativeCore.Headline.copy_plan_staged_header_bytes_refines",
+   "function": "UpWireNativeCore.copy_plan.CopyPlan.impl.staged_header_bytes",
+   "spec": "UPProtocol.Wires.Native.copyTrace",
+   "witness": "UpWireNativeCore.Witness.copy_plan_staged_header_bytes_w"
+  },
+  {
+   "rust": "copy_plan::CopyPreparation::clone",
+   "theorem": "UpWireNativeCore.Headline.copy_preparation_clone_anchored",
+   "function": "UpWireNativeCore.copy_plan.CopyPreparation.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Path",
+   "witness": "UpWireNativeCore.Witness.copy_preparation_clone_w"
+  },
+  {
+   "rust": "copy_plan::CopyPreparation::is_eligible",
+   "theorem": "UpWireNativeCore.Headline.copy_preparation_is_eligible_refines",
+   "function": "UpWireNativeCore.copy_plan.CopyPreparation.impl.is_eligible",
+   "spec": "UPProtocol.Wires.Native.eligiblePath",
+   "witness": "UpWireNativeCore.Witness.copy_preparation_is_eligible_w"
+  },
+  {
+   "rust": "copy_plan::CopyPreparation::permits",
+   "theorem": "UpWireNativeCore.Headline.copy_preparation_permits_refines",
+   "function": "UpWireNativeCore.copy_plan.CopyPreparation.impl.permits",
+   "spec": "UPProtocol.Wires.Native.permitted",
+   "witness": "UpWireNativeCore.Witness.copy_preparation_permits_w"
+  },
+  {
+   "rust": "copy_plan::CopyService::clone",
+   "theorem": "UpWireNativeCore.Headline.copy_service_clone_anchored",
+   "function": "UpWireNativeCore.copy_plan.CopyService.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.copy_service_clone_w"
+  },
+  {
+   "rust": "lease::DeadlineBound::clone",
+   "theorem": "UpWireNativeCore.Headline.deadline_bound_clone_anchored",
+   "function": "UpWireNativeCore.lease.DeadlineBound.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.timely",
+   "witness": "UpWireNativeCore.Witness.deadline_bound_clone_w"
+  },
+  {
+   "rust": "lease::DeadlineBound::is_timely",
+   "theorem": "UpWireNativeCore.Headline.deadline_bound_is_timely_refines",
+   "function": "UpWireNativeCore.lease.DeadlineBound.impl.is_timely",
+   "spec": "UPProtocol.Wires.Native.timely",
+   "witness": "UpWireNativeCore.Witness.deadline_bound_is_timely_w"
+  },
+  {
+   "rust": "layout::DeclarationCheck::clone",
+   "theorem": "UpWireNativeCore.Headline.declaration_check_clone_anchored",
+   "function": "UpWireNativeCore.layout.DeclarationCheck.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.declaration_check_clone_w"
+  },
+  {
+   "rust": "view::DirectAccessCheck::clone",
+   "theorem": "UpWireNativeCore.Headline.direct_view_check_clone_anchored",
+   "function": "UpWireNativeCore.view.DirectAccessCheck.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Path.direct",
+   "witness": "UpWireNativeCore.Witness.direct_view_check_clone_w"
+  },
+  {
+   "rust": "view::DirectAccessCheck::permits",
+   "theorem": "UpWireNativeCore.Headline.direct_view_check_permits_refines",
+   "function": "UpWireNativeCore.view.DirectAccessCheck.impl.permits",
+   "spec": "UPProtocol.Wires.Native.permitted",
+   "witness": "UpWireNativeCore.Witness.direct_view_check_permits_w"
+  },
+  {
+   "rust": "layout::EncodingEvidence::clone",
+   "theorem": "UpWireNativeCore.Headline.encoding_evidence_clone_anchored",
+   "function": "UpWireNativeCore.layout.EncodingEvidence.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.encoding_evidence_clone_w"
+  },
+  {
+   "rust": "layout::ExtentCeiling::clone",
+   "theorem": "UpWireNativeCore.Headline.extent_ceiling_clone_anchored",
+   "function": "UpWireNativeCore.layout.ExtentCeiling.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.extent_ceiling_clone_w"
+  },
+  {
+   "rust": "layout::ExtentCeiling::new",
+   "theorem": "UpWireNativeCore.Headline.extent_ceiling_new_refines",
+   "function": "UpWireNativeCore.layout.ExtentCeiling.impl.new",
+   "spec": "UPProtocol.Wires.Native.extent",
+   "witness": "UpWireNativeCore.Witness.extent_ceiling_new_w"
+  },
+  {
+   "rust": "layout::ExtentCeiling::octets",
+   "theorem": "UpWireNativeCore.Headline.extent_ceiling_octets_refines",
+   "function": "UpWireNativeCore.layout.ExtentCeiling.impl.octets",
+   "spec": "UPProtocol.Wires.Native.setup",
+   "witness": "UpWireNativeCore.Witness.extent_ceiling_octets_w"
+  },
+  {
+   "rust": "layout::ExtentCeiling::try_from_u64",
+   "theorem": "UpWireNativeCore.Headline.extent_ceiling_try_from_u64_refines",
+   "function": "UpWireNativeCore.layout.ExtentCeiling.impl.try_from_u64",
+   "spec": "UPProtocol.Wires.Native.SetupCause.extent",
+   "witness": "UpWireNativeCore.Witness.extent_ceiling_try_from_u64_w"
+  },
+  {
+   "rust": "layout::FieldSpan::clone",
+   "theorem": "UpWireNativeCore.Headline.field_span_clone_anchored",
+   "function": "UpWireNativeCore.layout.FieldSpan.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Span",
+   "witness": "UpWireNativeCore.Witness.field_span_clone_w"
+  },
+  {
+   "rust": "layout::LayoutAgreement::clone",
+   "theorem": "UpWireNativeCore.Headline.layout_agreement_clone_anchored",
+   "function": "UpWireNativeCore.layout.LayoutAgreement.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.layout_agreement_clone_w"
+  },
+  {
+   "rust": "layout::LayoutEvidence::clone",
+   "theorem": "UpWireNativeCore.Headline.layout_evidence_clone_anchored",
+   "function": "UpWireNativeCore.layout.LayoutEvidence.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.layout_evidence_clone_w"
+  },
+  {
+   "rust": "layout::LayoutExtent::clone",
+   "theorem": "UpWireNativeCore.Headline.layout_extent_clone_anchored",
+   "function": "UpWireNativeCore.layout.LayoutExtent.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.extent",
+   "witness": "UpWireNativeCore.Witness.layout_extent_clone_w"
+  },
+  {
+   "rust": "layout::LayoutExtent::eq",
+   "theorem": "UpWireNativeCore.Headline.layout_extent_eq_anchored",
+   "function": "UpWireNativeCore.layout.LayoutExtent.Insts.CoreCmpPartialEqLayoutExtent.eq",
+   "spec": "UPProtocol.Wires.Native.extent",
+   "witness": "UpWireNativeCore.Witness.layout_extent_eq_w"
+  },
+  {
+   "rust": "layout::LayoutExtent::exceeds_ceiling",
+   "theorem": "UpWireNativeCore.Headline.layout_extent_exceeds_ceiling_refines",
+   "function": "UpWireNativeCore.layout.LayoutExtent.impl.exceeds_ceiling",
+   "spec": "UPProtocol.Wires.Native.extent",
+   "witness": "UpWireNativeCore.Witness.layout_extent_exceeds_ceiling_w"
+  },
+  {
+   "rust": "layout::LayoutExtent::outer_len",
+   "theorem": "UpWireNativeCore.Headline.layout_extent_outer_len_refines",
+   "function": "UpWireNativeCore.layout.LayoutExtent.impl.outer_len",
+   "spec": "UPProtocol.Wires.Native.extent",
+   "witness": "UpWireNativeCore.Witness.layout_extent_outer_len_w"
+  },
+  {
+   "rust": "layout::LayoutExtent::value_offset",
+   "theorem": "UpWireNativeCore.Headline.layout_extent_value_offset_refines",
+   "function": "UpWireNativeCore.layout.LayoutExtent.impl.value_offset",
+   "spec": "UPProtocol.Wires.Native.offset",
+   "witness": "UpWireNativeCore.Witness.layout_extent_value_offset_w"
+  },
+  {
+   "rust": "lease::StorageKey::backing",
+   "theorem": "UpWireNativeCore.Headline.lease_key_backing_refines",
+   "function": "UpWireNativeCore.lease.StorageKey.impl.backing",
+   "spec": "UPProtocol.Wires.Native.Key.backing",
+   "witness": "UpWireNativeCore.Witness.lease_key_backing_w"
+  },
+  {
+   "rust": "lease::StorageKey::base",
+   "theorem": "UpWireNativeCore.Headline.lease_key_base_refines",
+   "function": "UpWireNativeCore.lease.StorageKey.impl.base",
+   "spec": "UPProtocol.Wires.Native.Key.base",
+   "witness": "UpWireNativeCore.Witness.lease_key_base_w"
+  },
+  {
+   "rust": "lease::StorageKey::clone",
+   "theorem": "UpWireNativeCore.Headline.lease_key_clone_anchored",
+   "function": "UpWireNativeCore.lease.StorageKey.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Key",
+   "witness": "UpWireNativeCore.Witness.lease_key_clone_w"
+  },
+  {
+   "rust": "lease::StorageKey::eq",
+   "theorem": "UpWireNativeCore.Headline.lease_key_eq_anchored",
+   "function": "UpWireNativeCore.lease.StorageKey.Insts.CoreCmpPartialEqStorageKey.eq",
+   "spec": "UPProtocol.Wires.Native.Key",
+   "witness": "UpWireNativeCore.Witness.lease_key_eq_w"
+  },
+  {
+   "rust": "lease::StorageKey::for_frame",
+   "theorem": "UpWireNativeCore.Headline.lease_key_for_frame_refines",
+   "function": "UpWireNativeCore.lease.StorageKey.impl.for_frame",
+   "spec": "UPProtocol.Wires.Native.key",
+   "witness": "UpWireNativeCore.Witness.lease_key_for_frame_w"
+  },
+  {
+   "rust": "lease::StorageKey::generation",
+   "theorem": "UpWireNativeCore.Headline.lease_key_generation_refines",
+   "function": "UpWireNativeCore.lease.StorageKey.impl.generation",
+   "spec": "UPProtocol.Wires.Native.Key.generation",
+   "witness": "UpWireNativeCore.Witness.lease_key_generation_w"
+  },
+  {
+   "rust": "lease::ReturnStatus::clone",
+   "theorem": "UpWireNativeCore.Headline.lease_owner_clone_anchored",
+   "function": "UpWireNativeCore.lease.ReturnStatus.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Rpc.Owner",
+   "witness": "UpWireNativeCore.Witness.lease_owner_clone_w"
+  },
+  {
+   "rust": "lease::ReturnStatus::eq",
+   "theorem": "UpWireNativeCore.Headline.lease_owner_eq_anchored",
+   "function": "UpWireNativeCore.lease.ReturnStatus.Insts.CoreCmpPartialEqReturnStatus.eq",
+   "spec": "UPProtocol.Wires.Rpc.Owner",
+   "witness": "UpWireNativeCore.Witness.lease_owner_eq_w"
+  },
+  {
+   "rust": "lease::ReturnStatus::release",
+   "theorem": "UpWireNativeCore.Headline.lease_owner_release_refines",
+   "function": "UpWireNativeCore.lease.ReturnStatus.impl.release",
+   "spec": "UPProtocol.Wires.Rpc.returnOwner",
+   "witness": "UpWireNativeCore.Witness.lease_owner_release_w"
+  },
+  {
+   "rust": "lease::WaitProgress::clone",
+   "theorem": "UpWireNativeCore.Headline.lease_progress_clone_anchored",
+   "function": "UpWireNativeCore.lease.WaitProgress.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Progress.isFailed",
+   "witness": "UpWireNativeCore.Witness.lease_progress_clone_w"
+  },
+  {
+   "rust": "lease::WaitProgress::eq",
+   "theorem": "UpWireNativeCore.Headline.lease_progress_eq_anchored",
+   "function": "UpWireNativeCore.lease.WaitProgress.Insts.CoreCmpPartialEqWaitProgress.eq",
+   "spec": "UPProtocol.Wires.Native.Progress",
+   "witness": "UpWireNativeCore.Witness.lease_progress_eq_w"
+  },
+  {
+   "rust": "lease::WaitProgress::is_failed",
+   "theorem": "UpWireNativeCore.Headline.lease_progress_is_failed_refines",
+   "function": "UpWireNativeCore.lease.WaitProgress.impl.is_failed",
+   "spec": "UPProtocol.Wires.Native.Progress.isFailed",
+   "witness": "UpWireNativeCore.Witness.lease_progress_is_failed_w"
+  },
+  {
+   "rust": "lease::WaitProgress::settle",
+   "theorem": "UpWireNativeCore.Headline.lease_progress_settle_refines",
+   "function": "UpWireNativeCore.lease.WaitProgress.impl.settle",
+   "spec": "UPProtocol.Wires.Native.settle",
+   "witness": "UpWireNativeCore.Witness.lease_progress_settle_w"
+  },
+  {
+   "rust": "lease::WaitProgress::settle_nested",
+   "theorem": "UpWireNativeCore.Headline.lease_progress_settle_nested_refines",
+   "function": "UpWireNativeCore.lease.WaitProgress.impl.settle_nested",
+   "spec": "UPProtocol.Wires.Native.settleNested",
+   "witness": "UpWireNativeCore.Witness.lease_progress_settle_nested_w"
+  },
+  {
+   "rust": "lease::WaitSignal::clone",
+   "theorem": "UpWireNativeCore.Headline.lease_signal_clone_anchored",
+   "function": "UpWireNativeCore.lease.WaitSignal.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Signal",
+   "witness": "UpWireNativeCore.Witness.lease_signal_clone_w"
+  },
+  {
+   "rust": "lease::WaitPolicy::advance",
+   "theorem": "UpWireNativeCore.Headline.lease_wait_advance_refines",
+   "function": "UpWireNativeCore.lease.WaitPolicy.impl.advance",
+   "spec": "UPProtocol.Wires.Native.advance",
+   "witness": "UpWireNativeCore.Witness.lease_wait_advance_w"
+  },
+  {
+   "rust": "lease::WaitPolicy::clone",
+   "theorem": "UpWireNativeCore.Headline.lease_wait_clone_anchored",
+   "function": "UpWireNativeCore.lease.WaitPolicy.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Wait.live",
+   "witness": "UpWireNativeCore.Witness.lease_wait_clone_w"
+  },
+  {
+   "rust": "lease::WaitPolicy::is_live",
+   "theorem": "UpWireNativeCore.Headline.lease_wait_is_live_refines",
+   "function": "UpWireNativeCore.lease.WaitPolicy.impl.is_live",
+   "spec": "UPProtocol.Wires.Native.Wait.live",
+   "witness": "UpWireNativeCore.Witness.lease_wait_is_live_w"
+  },
+  {
+   "rust": "lease::WaitPolicy::wall_reading",
+   "theorem": "UpWireNativeCore.Headline.lease_wait_wall_reading_refines",
+   "function": "UpWireNativeCore.lease.WaitPolicy.impl.wall_reading",
+   "spec": "UPProtocol.Wires.Native.wallReading",
+   "witness": "UpWireNativeCore.Witness.lease_wait_wall_reading_w"
+  },
+  {
+   "rust": "layout::NativeLayout::alignment",
+   "theorem": "UpWireNativeCore.Headline.native_layout_alignment_refines",
+   "function": "UpWireNativeCore.layout.NativeLayout.impl.alignment",
+   "spec": "UPProtocol.Wires.Native.Identity.alignment",
+   "witness": "UpWireNativeCore.Witness.native_layout_alignment_w"
+  },
+  {
+   "rust": "layout::NativeLayout::clone",
+   "theorem": "UpWireNativeCore.Headline.native_layout_clone_anchored",
+   "function": "UpWireNativeCore.layout.NativeLayout.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.native_layout_clone_w"
+  },
+  {
+   "rust": "layout::NativeLayout::eq",
+   "theorem": "UpWireNativeCore.Headline.native_layout_eq_anchored",
+   "function": "UpWireNativeCore.layout.NativeLayout.Insts.CoreCmpPartialEqNativeLayout.eq",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.native_layout_eq_w"
+  },
+  {
+   "rust": "layout::NativeLayout::extent",
+   "theorem": "UpWireNativeCore.Headline.native_layout_extent_refines",
+   "function": "UpWireNativeCore.layout.NativeLayout.impl.extent",
+   "spec": "UPProtocol.Wires.Native.extent",
+   "witness": "UpWireNativeCore.Witness.native_layout_extent_w"
+  },
+  {
+   "rust": "layout::NativeLayout::new",
+   "theorem": "UpWireNativeCore.Headline.native_layout_new_refines",
+   "function": "UpWireNativeCore.layout.NativeLayout.impl.new",
+   "spec": "UPProtocol.Wires.Native.SetupCause.layout",
+   "witness": "UpWireNativeCore.Witness.native_layout_new_w"
+  },
+  {
+   "rust": "layout::NativeLayout::size",
+   "theorem": "UpWireNativeCore.Headline.native_layout_size_refines",
+   "function": "UpWireNativeCore.layout.NativeLayout.impl.size",
+   "spec": "UPProtocol.Wires.Native.Identity.size",
+   "witness": "UpWireNativeCore.Witness.native_layout_size_w"
+  },
+  {
+   "rust": "layout::NativeLayout::spans_ordered",
+   "theorem": "UpWireNativeCore.Headline.native_layout_spans_ordered_refines",
+   "function": "UpWireNativeCore.layout.NativeLayout.impl.spans_ordered",
+   "spec": "UPProtocol.Wires.Native.ordered",
+   "witness": "UpWireNativeCore.Witness.native_layout_spans_ordered_w"
+  },
+  {
+   "rust": "layout::NativeLayout::value_offset",
+   "theorem": "UpWireNativeCore.Headline.native_layout_value_offset_refines",
+   "function": "UpWireNativeCore.layout.NativeLayout.impl.value_offset",
+   "spec": "UPProtocol.Wires.Native.offset",
+   "witness": "UpWireNativeCore.Witness.native_layout_value_offset_w"
+  },
+  {
+   "rust": "lease::NativeLease::header_len",
+   "theorem": "UpWireNativeCore.Headline.native_lease_header_len_refines",
+   "function": "UpWireNativeCore.lease.NativeLease.impl.header_len",
+   "spec": "UPProtocol.Wires.Native.Lease.headerLen",
+   "witness": "UpWireNativeCore.Witness.native_lease_header_len_w"
+  },
+  {
+   "rust": "lease::NativeLease::issue_plain",
+   "theorem": "UpWireNativeCore.Headline.native_lease_issue_plain_refines",
+   "function": "UpWireNativeCore.lease.NativeLease.impl.issue_plain",
+   "spec": "UPProtocol.Wires.Native.borrow",
+   "witness": "UpWireNativeCore.Witness.native_lease_issue_plain_w"
+  },
+  {
+   "rust": "lease::NativeLease::key",
+   "theorem": "UpWireNativeCore.Headline.native_lease_key_refines",
+   "function": "UpWireNativeCore.lease.NativeLease.impl.key",
+   "spec": "UPProtocol.Wires.Native.Lease.identity",
+   "witness": "UpWireNativeCore.Witness.native_lease_key_w"
+  },
+  {
+   "rust": "lease::NativeLease::layout",
+   "theorem": "UpWireNativeCore.Headline.native_lease_layout_refines",
+   "function": "UpWireNativeCore.lease.NativeLease.impl.layout",
+   "spec": "UPProtocol.Wires.Native.Lease.layout",
+   "witness": "UpWireNativeCore.Witness.native_lease_layout_w"
+  },
+  {
+   "rust": "lease::NativeLease::owner",
+   "theorem": "UpWireNativeCore.Headline.native_lease_owner_refines",
+   "function": "UpWireNativeCore.lease.NativeLease.impl.owner",
+   "spec": "UPProtocol.Wires.Native.Lease.owner",
+   "witness": "UpWireNativeCore.Witness.native_lease_owner_w"
+  },
+  {
+   "rust": "lease::NativeLease::release",
+   "theorem": "UpWireNativeCore.Headline.native_lease_release_refines",
+   "function": "UpWireNativeCore.lease.NativeLease.impl.release",
+   "spec": "UPProtocol.Wires.Native.release",
+   "witness": "UpWireNativeCore.Witness.native_lease_release_w"
+  },
+  {
+   "rust": "profile::NativeProfile::admitted_extent",
+   "theorem": "UpWireNativeCore.Headline.native_profile_admitted_extent_refines",
+   "function": "UpWireNativeCore.profile.NativeProfile.impl.admitted_extent",
+   "spec": "UPProtocol.Wires.Native.admittedExtent",
+   "witness": "UpWireNativeCore.Witness.native_profile_admitted_extent_w"
+  },
+  {
+   "rust": "profile::NativeProfile::clone",
+   "theorem": "UpWireNativeCore.Headline.native_profile_clone_anchored",
+   "function": "UpWireNativeCore.profile.NativeProfile.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Mode",
+   "witness": "UpWireNativeCore.Witness.native_profile_clone_w"
+  },
+  {
+   "rust": "profile::NativeProfile::event_ok",
+   "theorem": "UpWireNativeCore.Headline.native_profile_event_ok_refines",
+   "function": "UpWireNativeCore.profile.NativeProfile.impl.event_ok",
+   "spec": "UPProtocol.Wires.Native.eventOK",
+   "witness": "UpWireNativeCore.Witness.native_profile_event_ok_w"
+  },
+  {
+   "rust": "profile::NativeProfile::header_len",
+   "theorem": "UpWireNativeCore.Headline.native_profile_header_len_refines",
+   "function": "UpWireNativeCore.profile.NativeProfile.impl.header_len",
+   "spec": "UPProtocol.Wires.Native.header",
+   "witness": "UpWireNativeCore.Witness.native_profile_header_len_w"
+  },
+  {
+   "rust": "profile::NativeProfile::is_supported_header",
+   "theorem": "UpWireNativeCore.Headline.native_profile_is_supported_header_refines",
+   "function": "UpWireNativeCore.profile.NativeProfile.impl.is_supported_header",
+   "spec": "UPProtocol.Wires.Native.supportedHeader",
+   "witness": "UpWireNativeCore.Witness.native_profile_is_supported_header_w"
+  },
+  {
+   "rust": "profile::NativeProfile::select",
+   "theorem": "UpWireNativeCore.Headline.native_profile_select_refines",
+   "function": "UpWireNativeCore.profile.NativeProfile.impl.select",
+   "spec": "UPProtocol.Wires.Native.select",
+   "witness": "UpWireNativeCore.Witness.native_profile_select_w"
+  },
+  {
+   "rust": "profile::NativeProfile::select_response",
+   "theorem": "UpWireNativeCore.Headline.native_profile_select_response_refines",
+   "function": "UpWireNativeCore.profile.NativeProfile.impl.select_response",
+   "spec": "UPProtocol.Wires.Native.selectResponse",
+   "witness": "UpWireNativeCore.Witness.native_profile_select_response_w"
+  },
+  {
+   "rust": "profile::NativeProfile::write_branch",
+   "theorem": "UpWireNativeCore.Headline.native_profile_write_branch_refines",
+   "function": "UpWireNativeCore.profile.NativeProfile.impl.write_branch",
+   "spec": "UPProtocol.Wires.Native.writeBranch",
+   "witness": "UpWireNativeCore.Witness.native_profile_write_branch_w"
+  },
+  {
+   "rust": "profile::NativeProfile::write_extent",
+   "theorem": "UpWireNativeCore.Headline.native_profile_write_extent_refines",
+   "function": "UpWireNativeCore.profile.NativeProfile.impl.write_extent",
+   "spec": "UPProtocol.Wires.Native.writeExtent",
+   "witness": "UpWireNativeCore.Witness.native_profile_write_extent_w"
+  },
+  {
+   "rust": "layout::NativeWire::access",
+   "theorem": "UpWireNativeCore.Headline.native_wire_access_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.access",
+   "spec": "UPProtocol.Wires.Native.Agreement.path",
+   "witness": "UpWireNativeCore.Witness.native_wire_access_w"
+  },
+  {
+   "rust": "layout::NativeWire::ceiling",
+   "theorem": "UpWireNativeCore.Headline.native_wire_ceiling_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.ceiling",
+   "spec": "UPProtocol.Wires.Native.extent",
+   "witness": "UpWireNativeCore.Witness.native_wire_ceiling_w"
+  },
+  {
+   "rust": "layout::NativeWire::encoding_id",
+   "theorem": "UpWireNativeCore.Headline.native_wire_encoding_id_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.encoding_id",
+   "spec": "UPProtocol.Wires.Native.Agreement.encoding",
+   "witness": "UpWireNativeCore.Witness.native_wire_encoding_id_w"
+  },
+  {
+   "rust": "layout::NativeWire::layout",
+   "theorem": "UpWireNativeCore.Headline.native_wire_layout_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.layout",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.native_wire_layout_w"
+  },
+  {
+   "rust": "layout::NativeWire::matches_writer",
+   "theorem": "UpWireNativeCore.Headline.native_wire_matches_writer_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.matches_writer",
+   "spec": "UPProtocol.Wires.Native.matchesWriter",
+   "witness": "UpWireNativeCore.Witness.native_wire_matches_writer_w"
+  },
+  {
+   "rust": "layout::NativeWire::precopy",
+   "theorem": "UpWireNativeCore.Headline.native_wire_precopy_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.precopy",
+   "spec": "UPProtocol.Wires.Native.precopy",
+   "witness": "UpWireNativeCore.Witness.native_wire_precopy_w"
+  },
+  {
+   "rust": "layout::NativeWire::preflight",
+   "theorem": "UpWireNativeCore.Headline.native_wire_preflight_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.preflight",
+   "spec": "UPProtocol.Wires.Native.preflight",
+   "witness": "UpWireNativeCore.Witness.native_wire_preflight_w"
+  },
+  {
+   "rust": "layout::NativeWire::profile",
+   "theorem": "UpWireNativeCore.Headline.native_wire_profile_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.profile",
+   "spec": "UPProtocol.Wires.Native.Mode",
+   "witness": "UpWireNativeCore.Witness.native_wire_profile_w"
+  },
+  {
+   "rust": "layout::NativeWire::screen",
+   "theorem": "UpWireNativeCore.Headline.native_wire_screen_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.screen",
+   "spec": "UPProtocol.Wires.Native.borrow",
+   "witness": "UpWireNativeCore.Witness.native_wire_screen_w"
+  },
+  {
+   "rust": "layout::NativeWire::setup",
+   "theorem": "UpWireNativeCore.Headline.native_wire_setup_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.setup",
+   "spec": "UPProtocol.Wires.Native.setup",
+   "witness": "UpWireNativeCore.Witness.native_wire_setup_w"
+  },
+  {
+   "rust": "layout::NativeWire::value_identity",
+   "theorem": "UpWireNativeCore.Headline.native_wire_value_identity_refines",
+   "function": "UpWireNativeCore.layout.NativeWire.impl.value_identity",
+   "spec": "UPProtocol.Wires.Native.valueIdentity",
+   "witness": "UpWireNativeCore.Witness.native_wire_value_identity_w"
+  },
+  {
+   "rust": "layout::NativeWireError::clone",
+   "theorem": "UpWireNativeCore.Headline.native_wire_error_clone_anchored",
+   "function": "UpWireNativeCore.layout.NativeWireError.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Refusal",
+   "witness": "UpWireNativeCore.Witness.native_wire_error_clone_w"
+  },
+  {
+   "rust": "layout::NativeWireError::eq",
+   "theorem": "UpWireNativeCore.Headline.native_wire_error_eq_anchored",
+   "function": "UpWireNativeCore.layout.NativeWireError.Insts.CoreCmpPartialEqNativeWireError.eq",
+   "spec": "UPProtocol.Wires.Native.Refusal",
+   "witness": "UpWireNativeCore.Witness.native_wire_error_eq_w"
+  },
+  {
+   "rust": "view::PayloadPresence::clone",
+   "theorem": "UpWireNativeCore.Headline.payload_presence_clone_anchored",
+   "function": "UpWireNativeCore.view.PayloadPresence.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Frame",
+   "witness": "UpWireNativeCore.Witness.payload_presence_clone_w"
+  },
+  {
+   "rust": "view::PeerCompatibility::clone",
+   "theorem": "UpWireNativeCore.Headline.peer_compatibility_clone_anchored",
+   "function": "UpWireNativeCore.view.PeerCompatibility.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Trust.eligible",
+   "witness": "UpWireNativeCore.Witness.peer_compatibility_clone_w"
+  },
+  {
+   "rust": "view::PeerCompatibility::is_eligible",
+   "theorem": "UpWireNativeCore.Headline.peer_compatibility_is_eligible_refines",
+   "function": "UpWireNativeCore.view.PeerCompatibility.impl.is_eligible",
+   "spec": "UPProtocol.Wires.Native.Trust.eligible",
+   "witness": "UpWireNativeCore.Witness.peer_compatibility_is_eligible_w"
+  },
+  {
+   "rust": "arrival::PendingArrival::extent",
+   "theorem": "UpWireNativeCore.Headline.pending_arrival_extent_refines",
+   "function": "UpWireNativeCore.arrival.PendingArrival.impl.extent",
+   "spec": "UPProtocol.Wires.Native.precopy",
+   "witness": "UpWireNativeCore.Witness.pending_arrival_extent_w"
+  },
+  {
+   "rust": "arrival::PendingArrival::is_screened",
+   "theorem": "UpWireNativeCore.Headline.pending_arrival_is_screened_refines",
+   "function": "UpWireNativeCore.arrival.PendingArrival.impl.is_screened",
+   "spec": "UPProtocol.Wires.Native.Screened",
+   "witness": "UpWireNativeCore.Witness.pending_arrival_is_screened_w"
+  },
+  {
+   "rust": "arrival::PendingArrival::postcopy",
+   "theorem": "UpWireNativeCore.Headline.pending_arrival_postcopy_refines",
+   "function": "UpWireNativeCore.arrival.PendingArrival.impl.postcopy",
+   "spec": "UPProtocol.Wires.Native.postcopy",
+   "witness": "UpWireNativeCore.Witness.pending_arrival_postcopy_w"
+  },
+  {
+   "rust": "layout::RegistryState::clone",
+   "theorem": "UpWireNativeCore.Headline.registry_state_clone_anchored",
+   "function": "UpWireNativeCore.layout.RegistryState.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Rpc.Deployment",
+   "witness": "UpWireNativeCore.Witness.registry_state_clone_w"
+  },
+  {
+   "rust": "layout::ReleaseCheck::clone",
+   "theorem": "UpWireNativeCore.Headline.release_check_clone_anchored",
+   "function": "UpWireNativeCore.layout.ReleaseCheck.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.release_check_clone_w"
+  },
+  {
+   "rust": "lease::ReturnTiming::clone",
+   "theorem": "UpWireNativeCore.Headline.return_timing_clone_anchored",
+   "function": "UpWireNativeCore.lease.ReturnTiming.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Rpc.returnOwner",
+   "witness": "UpWireNativeCore.Witness.return_timing_clone_w"
+  },
+  {
+   "rust": "layout::ScalarKind::clone",
+   "theorem": "UpWireNativeCore.Headline.scalar_kind_clone_anchored",
+   "function": "UpWireNativeCore.layout.ScalarKind.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.width",
+   "witness": "UpWireNativeCore.Witness.scalar_kind_clone_w"
+  },
+  {
+   "rust": "layout::ScalarKind::width",
+   "theorem": "UpWireNativeCore.Headline.scalar_kind_width_refines",
+   "function": "UpWireNativeCore.layout.ScalarKind.impl.width",
+   "spec": "UPProtocol.Wires.Native.width",
+   "witness": "UpWireNativeCore.Witness.scalar_kind_width_w"
+  },
+  {
+   "rust": "arrival::ScreenedArrival::precopy",
+   "theorem": "UpWireNativeCore.Headline.screened_arrival_precopy_refines",
+   "function": "UpWireNativeCore.arrival.ScreenedArrival.impl.precopy",
+   "spec": "UPProtocol.Wires.Native.precopy",
+   "witness": "UpWireNativeCore.Witness.screened_arrival_precopy_w"
+  },
+  {
+   "rust": "arrival::ScreenedArrival::preflight",
+   "theorem": "UpWireNativeCore.Headline.screened_arrival_preflight_refines",
+   "function": "UpWireNativeCore.arrival.ScreenedArrival.impl.preflight",
+   "spec": "UPProtocol.Wires.Native.preflight",
+   "witness": "UpWireNativeCore.Witness.screened_arrival_preflight_w"
+  },
+  {
+   "rust": "arrival::SenderMembership::clone",
+   "theorem": "UpWireNativeCore.Headline.sender_membership_clone_anchored",
+   "function": "UpWireNativeCore.arrival.SenderMembership.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.E2E.member",
+   "witness": "UpWireNativeCore.Witness.sender_membership_clone_w"
+  },
+  {
+   "rust": "view::SharingMode::clone",
+   "theorem": "UpWireNativeCore.Headline.sharing_mode_clone_anchored",
+   "function": "UpWireNativeCore.view.SharingMode.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Trust",
+   "witness": "UpWireNativeCore.Witness.sharing_mode_clone_w"
+  },
+  {
+   "rust": "lease::StagingBuffer::image",
+   "theorem": "UpWireNativeCore.Headline.staging_buffer_image_refines",
+   "function": "UpWireNativeCore.lease.StagingBuffer.impl.image",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireNativeCore.Witness.staging_buffer_image_w"
+  },
+  {
+   "rust": "lease::StagingBuffer::select_branch",
+   "theorem": "UpWireNativeCore.Headline.staging_buffer_select_branch_refines",
+   "function": "UpWireNativeCore.lease.StagingBuffer.impl.select_branch",
+   "spec": "UPProtocol.Wires.Native.AdmittedExtent.branch",
+   "witness": "UpWireNativeCore.Witness.staging_buffer_select_branch_w"
+  },
+  {
+   "rust": "lease::StagingBuffer::stage",
+   "theorem": "UpWireNativeCore.Headline.staging_buffer_stage_refines",
+   "function": "UpWireNativeCore.lease.StagingBuffer.impl.stage",
+   "spec": "UPProtocol.Wires.Bytes",
+   "witness": "UpWireNativeCore.Witness.staging_buffer_stage_w"
+  },
+  {
+   "rust": "copy_plan::StorageReservation::clone",
+   "theorem": "UpWireNativeCore.Headline.storage_reservation_clone_anchored",
+   "function": "UpWireNativeCore.copy_plan.StorageReservation.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Path",
+   "witness": "UpWireNativeCore.Witness.storage_reservation_clone_w"
+  },
+  {
+   "rust": "lease::TransmitError::clone",
+   "theorem": "UpWireNativeCore.Headline.transmit_error_clone_anchored",
+   "function": "UpWireNativeCore.lease.TransmitError.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Tx",
+   "witness": "UpWireNativeCore.Witness.transmit_error_clone_w"
+  },
+  {
+   "rust": "lease::TransmitPath::clone",
+   "theorem": "UpWireNativeCore.Headline.transmit_path_clone_anchored",
+   "function": "UpWireNativeCore.lease.TransmitPath.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Transport",
+   "witness": "UpWireNativeCore.Witness.transmit_path_clone_w"
+  },
+  {
+   "rust": "lease::TransmitPath::forwarding_ok",
+   "theorem": "UpWireNativeCore.Headline.transmit_path_forwarding_ok_refines",
+   "function": "UpWireNativeCore.lease.TransmitPath.impl.forwarding_ok",
+   "spec": "UPProtocol.Wires.Native.forwardingOK",
+   "witness": "UpWireNativeCore.Witness.transmit_path_forwarding_ok_w"
+  },
+  {
+   "rust": "lease::TransmitState::abandon",
+   "theorem": "UpWireNativeCore.Headline.transmit_state_abandon_refines",
+   "function": "UpWireNativeCore.lease.TransmitState.impl.abandon",
+   "spec": "UPProtocol.Wires.Native.abandon",
+   "witness": "UpWireNativeCore.Witness.transmit_state_abandon_w"
+  },
+  {
+   "rust": "lease::TransmitState::clone",
+   "theorem": "UpWireNativeCore.Headline.transmit_state_clone_anchored",
+   "function": "UpWireNativeCore.lease.TransmitState.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Tx",
+   "witness": "UpWireNativeCore.Witness.transmit_state_clone_w"
+  },
+  {
+   "rust": "lease::TransmitState::grant",
+   "theorem": "UpWireNativeCore.Headline.transmit_state_grant_refines",
+   "function": "UpWireNativeCore.lease.TransmitState.impl.grant",
+   "spec": "UPProtocol.Wires.Native.PreparedTxStep",
+   "witness": "UpWireNativeCore.Witness.transmit_state_grant_w"
+  },
+  {
+   "rust": "lease::TransmitState::write_once",
+   "theorem": "UpWireNativeCore.Headline.transmit_state_write_once_refines",
+   "function": "UpWireNativeCore.lease.TransmitState.impl.write_once",
+   "spec": "UPProtocol.Wires.Native.writeOnce",
+   "witness": "UpWireNativeCore.Witness.transmit_state_write_once_w"
+  },
+  {
+   "rust": "lease::TransmitState::transmit",
+   "theorem": "UpWireNativeCore.Headline.transmit_state_transmit_refines",
+   "function": "UpWireNativeCore.lease.TransmitState.impl.transmit",
+   "spec": "UPProtocol.Wires.Native.transmit",
+   "witness": "UpWireNativeCore.Witness.transmit_state_transmit_w"
+  },
+  {
+   "rust": "profile::VerifiedShape::clone",
+   "theorem": "UpWireNativeCore.Headline.verified_shape_clone_anchored",
+   "function": "UpWireNativeCore.profile.VerifiedShape.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Shape.value",
+   "witness": "UpWireNativeCore.Witness.verified_shape_clone_w"
+  },
+  {
+   "rust": "profile::VerifiedShape::exposes_value",
+   "theorem": "UpWireNativeCore.Headline.verified_shape_exposes_value_refines",
+   "function": "UpWireNativeCore.profile.VerifiedShape.impl.exposes_value",
+   "spec": "UPProtocol.Wires.Native.Shape.value",
+   "witness": "UpWireNativeCore.Witness.verified_shape_exposes_value_w"
+  },
+  {
+   "rust": "view::WriterEvidence::clone",
+   "theorem": "UpWireNativeCore.Headline.writer_evidence_clone_anchored",
+   "function": "UpWireNativeCore.view.WriterEvidence.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Writer",
+   "witness": "UpWireNativeCore.Witness.writer_evidence_clone_w"
+  },
+  {
+   "rust": "view::WriterExclusion::clone",
+   "theorem": "UpWireNativeCore.Headline.writer_exclusion_clone_anchored",
+   "function": "UpWireNativeCore.view.WriterExclusion.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Frame",
+   "witness": "UpWireNativeCore.Witness.writer_exclusion_clone_w"
+  },
+  {
+   "rust": "layout::WriterRequirement::clone",
+   "theorem": "UpWireNativeCore.Headline.writer_requirement_clone_anchored",
+   "function": "UpWireNativeCore.layout.WriterRequirement.Insts.CoreCloneClone.clone",
+   "spec": "UPProtocol.Wires.Native.Agreement",
+   "witness": "UpWireNativeCore.Witness.writer_requirement_clone_w"
+  }
+ ]
+}
