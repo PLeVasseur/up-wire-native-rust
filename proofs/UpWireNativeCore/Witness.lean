@@ -462,7 +462,7 @@ theorem call_tie_check_clone_w : type_of% (call_tie_check_clone_anchored .Matche
   call_tie_check_clone_anchored .Matched
 theorem borrow_error_clone_w : type_of% (borrow_error_clone_anchored .Unprotected) :=
   borrow_error_clone_anchored .Unprotected
-/-! ## Protected setup (`S4-NB1`) and protected borrowing witnesses (`S2-R7-B1`) -/
+/-! ## Protected setup and protected borrowing witnesses -/
 
 private theorem readLE_writeLE : ∀ (w n : Nat), n < 256 ^ w → readLE (writeLE w n) = n
   | 0, n, h => by simp [readLE, writeLE]; omega
@@ -516,7 +516,7 @@ theorem setupTopicValid_ok : layout.NativeWire.impl.setup setupTopicValid = ok (
     layout.NativeLayout.impl.alignment, hid', hel, hce, bind_ok, wireTopicValid, wire0]
   simp [layout0]
 
-/-- Non-vacuity witness for unconditional `native_wire_setup_protected_private_range` (`S4-NB1`). -/
+/-- Non-vacuity witness for unconditional `native_wire_setup_protected_private_range`. -/
 theorem native_wire_setup_protected_private_range_w :
     type_of% (native_wire_setup_protected_private_range setupTopicValid wireTopicValid (by decide)
       setupTopicValid_ok) :=
@@ -829,7 +829,7 @@ theorem native_borrow_protected_topic_refused_w :
     exact ⟨_, adm, v, l, screen_topicValid_ok, hr_pre, hbytes, hscreened, hrefused, hloan, howner⟩
 
 /-- Protected empty sender-list witness: both pinned `Native.borrow` and Rust `NativeWire::screen`
-refuse with `Membership` (`S2-R7-B1`). -/
+refuse with `Membership`. -/
 def screenCheckEmpty : arrival.ScreenCheck := { screenCheck0 with sender := .Undeclared }
 
 theorem protected_empty_sender_refused_w :
@@ -852,9 +852,9 @@ theorem protected_empty_sender_refused_w :
   obtain ⟨_, _, _, hloan⟩ := hres
   exact ⟨hm, hloan, hrust⟩
 
-/-- Protected mismatched encoding-ID witness (`0xffff` on `0xf000` route, Seat 2 `S2-R7-P8`):
+/-- Protected mismatched encoding-ID witness (`0xffff` on `0xf000` route):
 both pinned `Native.borrow` and Rust `NativeWire::screen` refuse with `Unprotected`, and an
-unscreened `AdmittedArrival` is unconditionally refused by `NativeLease::issue_plain` (`S2-R7-B1`). -/
+unscreened `AdmittedArrival` is unconditionally refused by `NativeLease::issue_plain`. -/
 def rfTopicMismatch : view.ArrivalFrame := { rfTopicValid with encoding_id := 65535#u16 }
 def frmTopicMismatch : Frame :=
   { frmTopicValid with packet := { frmTopicValid.packet with encoding := 65535 } }

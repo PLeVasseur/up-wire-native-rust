@@ -672,7 +672,7 @@ fn encoding_identifier_boundaries(check: &mut dyn FnMut(&'static str, bool)) {
     }
 }
 
-/// Protected common screen & lease authorization (S2-R7-P8): packet ID 0xffff on a 0xf000 route
+/// Protected common screen & lease authorization: packet ID 0xffff on a 0xf000 route
 /// and undeclared sender membership never yield Held; even a matching protected sender needs a verifier.
 fn protected_screen_and_lease_authorization(check: &mut dyn FnMut(&'static str, bool)) {
     let img40 = [0u8; 40];

@@ -526,7 +526,7 @@ fn leases_paths_and_transmit() -> TestResult {
 
 #[test]
 fn protected_screen_and_lease_authorization() -> TestResult {
-    // Reproduces S2-R7-P8: checked 0xf000 route, size/alignment 8/8, base 192, exclusive direct
+    // Protected route boundary: checked 0xf000 route, size/alignment 8/8, base 192, exclusive direct
     // access, matching writer, packet ID 0xffff, all-zero image of length H + 8.
     let img8 = [0u8; 8];
     let img40 = [0u8; 40];
@@ -750,8 +750,8 @@ fn equal_extent_writer_retry_selects_header_only() -> TestResult {
     Ok(())
 }
 
-// Seat 2. The full wire spec accepts A and refuses B. C2 has no verifier input
-// and cannot issue a protected lease for either of these equal-length arrivals.
+// The full wire spec accepts A and refuses B. Without a verifier input, the safety core
+// cannot issue a protected lease for either of these equal-length arrivals.
 #[test]
 fn topic_equal_length_images_cannot_share_authority() -> TestResult {
     let mut req = setup(NativeProfile::Topic, 24, 16)?;
@@ -792,8 +792,8 @@ fn topic_equal_length_images_cannot_share_authority() -> TestResult {
     Ok(())
 }
 
-// Seat 1, expanded ISSUE 0019624. Each completed private copy requires its
-// own screen. Restoring the CRC cannot revive a consumed pending arrival.
+// Each completed private copy requires its own screen. Restoring the CRC
+// cannot revive a consumed pending arrival.
 #[test]
 fn private_copy_retry_and_replacement() -> TestResult {
     let mut req = setup(NativeProfile::Topic, 0, 16)?;

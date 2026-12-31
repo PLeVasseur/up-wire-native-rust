@@ -19,7 +19,7 @@ Anchor policy across the 134 registered A01 obligations (`verification/obligatio
 
 Cold `#[cfg(not(charon))]` / `#[cfg_attr(not(charon), ...)]` trait implementations (`Debug`,
 `Display`, `core::error::Error`, `Hash`, `Ord`/`PartialOrd`, 4 non-extracted `Clone` and 44
-non-extracted `PartialEq`/`Eq`) are excluded from the Charon/Aeneas extraction (`AEX-03`) and
+non-extracted `PartialEq`/`Eq`) are excluded from the Charon/Aeneas extraction and
 verified by Rust tests, MSRV 1.88 and 4-target Miri.
 
 The pin `695061f8` fixes the protected ceiling at 8192 octets. The crate takes it from the
@@ -121,7 +121,7 @@ theorem layout_extent_exceeds_ceiling_refines (l : layout.NativeLayout) (h : U32
   rw [hc, ceiling_v1, v1_ceiling, h2]
 
 /-- Setup under any deployment profile `p`, and the pinned `Native.setup` when `p` is v1.
-Every `Err e` names an actual `SetupIssue` returned by `setupFor` / `Native.setup` (`S1-NB1`). -/
+Every `Err e` names an actual `SetupIssue` returned by `setupFor` / `Native.setup`. -/
 theorem native_wire_setup_refines (p : DeploymentProfile) (q : layout.WireSetup) (m : Mode)
     (a : Agreement) (hs : SetupOf p q m a) :
     ∃ r, layout.NativeWire.impl.setup q = ok r ∧
