@@ -108,7 +108,9 @@ fn layout_offsets_extents_and_widths(check: &mut dyn FnMut(&'static str, bool)) 
     );
     check(
         "layout_offsets_extents_and_widths",
-        NativeLayout::new(4, 0) == Err(NativeWireError::Layout),
+        NativeLayout::new(4, 0) == Err(NativeWireError::Layout)
+            && NativeLayout::new(4, 3) == Err(NativeWireError::Layout)
+            && NativeLayout::new(4, 7) == Err(NativeWireError::Layout),
     );
     check(
         "layout_offsets_extents_and_widths",
@@ -221,7 +223,9 @@ fn response_branches_and_staging(check: &mut dyn FnMut(&'static str, bool)) {
     header[31] = 3;
     check(
         "response_branches_and_staging",
-        AdmittedExtent::EqualExtent.branch(&header) == AccessBranch::HeaderOnly,
+        AdmittedExtent::EqualExtent.branch(&header) == Ok(AccessBranch::HeaderOnly)
+            && AdmittedExtent::EqualExtent.branch(&[]) == Err(NativeWireError::Length)
+            && NativeProfile::Response.write_branch(&[]) == Err(NativeWireError::Length),
     );
     let Some(staged) = StagingBuffer::stage(&header) else {
         unreachable!()

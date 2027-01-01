@@ -74,8 +74,9 @@ impl CopyPreparation {
             && matches!(self.mechanism, CopyMechanism::RaceFree)
     }
 
-    /// Setup eligibility: a reserved, race-free, non-null and `A`-aligned destination that can
-    /// hold the full Value extent (`Native.eligiblePath`, copy branch).
+    /// Setup eligibility: a reserved, race-free, non-null, non-wrapping and `A`-aligned
+    /// destination that can hold the full Value extent (`Native.eligiblePath` and
+    /// `Profile.Wires.Native.pathChecks`, copy branch).
     #[must_use]
     pub fn is_eligible(
         &self,
@@ -86,13 +87,15 @@ impl CopyPreparation {
         self.reserved_and_safe()
             && service_balanced(service)
             && self.destination != 0
-            && divisible(self.destination, agreed.alignment() as u64)
+            && self.destination.checked_add(self.capacity).is_some()
+            && divisible(self.destination, u64::from(agreed.alignment()))
             && agreed.extent(header_len).outer_len() <= self.capacity
     }
 
-    /// Per-arrival permission: the destination is non-null, aligned, distinct and disjoint
-    /// from the source allocation and large enough for this frame (`Native.permitted`, copy
-    /// branch).
+    /// Per-arrival permission: the destination and source allocations do not wrap, and the
+    /// destination is non-null, aligned, distinct and disjoint from the source allocation and
+    /// large enough for this frame (`Native.permitted` and `Profile.Wires.Native.legalAccessOK`,
+    /// copy branch).
     #[must_use]
     pub fn permits(
         &self,
@@ -100,21 +103,21 @@ impl CopyPreparation {
         frame: &ArrivalFrame,
         service: Option<CopyService>,
     ) -> bool {
-        let below = match self.destination.checked_add(self.capacity) {
-            Some(stop) => stop <= frame.base,
-            None => false,
+        let dest_end = match self.destination.checked_add(self.capacity) {
+            Some(stop) => stop,
+            None => return false,
         };
-        let above = match frame.base.checked_add(frame.capacity) {
-            Some(stop) => stop <= self.destination,
-            None => false,
+        let src_end = match frame.base.checked_add(frame.capacity) {
+            Some(stop) => stop,
+            None => return false,
         };
         self.reserved_and_safe()
             && service_balanced(service)
             && self.destination != 0
             && self.destination != frame.base
-            && divisible(self.destination, agreed.alignment() as u64)
+            && divisible(self.destination, u64::from(agreed.alignment()))
             && frame.payload_len <= self.capacity
-            && (below || above)
+            && (dest_end <= frame.base || src_end <= self.destination)
     }
 }
 

@@ -6,18 +6,15 @@ import UpWireNativeCore.Layout
 
 Covers `PeerCompatibility::is_eligible`, `DirectAccessCheck::permits`, `ArrivalFrame::storage_ok`,
 `AccessPath::{is_eligible,permits,judged_address}`, `CopyPreparation::{is_eligible,permits}` and
-`CopyPlan::{record,staged_header_bytes,copied_payload_bytes}` against `Native.{Trust.eligible,eligiblePath,
-storageOK,permitted,judgedAddress,copyTrace}`.
+`CopyPlan::{record,staged_header_bytes,copied_payload_bytes}` against live
+`UPProtocol.Spec.Wires.Native` and `UPProtocol.Spec.Profile.Wires.Native` (`legalAccessOK`,
+`pathChecks`).
 -/
 
 open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires UPProtocol.Wires.E2E UPProtocol.Wires.Native
 
 namespace UpWireNativeCore
-set_option linter.unusedSimpArgs false
-set_option linter.unusedTactic false
-set_option linter.unnecessarySimpa false
-set_option linter.unnecessarySeqFocus false
 
 attribute [local simp] u64_eq_iff u32_eq_iff u128_eq_iff
 
@@ -41,12 +38,20 @@ theorem direct_view_permits_refines (d : view.DirectAccessCheck) (a : Agreement)
     ∃ b, view.DirectAccessCheck.impl.permits d = ok b ∧ b = permitted (.direct (absTrust d.peer)) a f :=
   ⟨_, direct_view_permits_eq d, by simp [permitted, hx]⟩
 
+/-- `ArrivalFrame::storage_ok` refines `Native.storageOK` together with the overflow-free 64-bit
+address range bound `f.base + f.capacity ≤ U64.max` (matching `Profile.Wires.Native.legalAccessOK`). -/
 theorem storage_ok_refines (rf : view.ArrivalFrame) (a : Agreement) (f : Frame) (hf : FrameOf rf f) :
-    view.ArrivalFrame.impl.storage_ok rf = ok (storageOK a f) := by
+    view.ArrivalFrame.impl.storage_ok rf = ok (storageOK a f && decide (f.base + f.capacity ≤ U64.max)) := by
   obtain ⟨hb, hc, hi, _, hl, hp, _, _⟩ := hf
   unfold view.ArrivalFrame.impl.storage_ok storageOK
+  simp only [lift, bind_ok, checked_add_is_some_iff]
   rw [hb, hc, hi, hl, hp]
-  cases h : rf.presence <;> simp [presentB]
+  cases h : rf.presence <;> simp only [presentB, bind_ok, Bool.false_and, Bool.true_and, ↓reduceIte,
+    Bool.false_eq_true]
+  by_cases h0 : rf.base.val = 0 <;>
+    by_cases hcap : rf.payload_len.val ≤ rf.capacity.val <;>
+    by_cases hini : rf.payload_len.val ≤ rf.initialized.val <;>
+    simp [h0, hcap, hini]
 
 theorem service_balanced_eq (s : Option copy_plan.CopyService) :
     copy_plan.service_balanced s = ok ((absService s).all fun p => p.1 == p.2) := by
@@ -57,58 +62,73 @@ theorem reserved_and_safe_eq (c : copy_plan.CopyPreparation) :
   obtain ⟨_, _, r, m⟩ := c
   cases r <;> cases m <;> simp [copy_plan.CopyPreparation.impl.reserved_and_safe, reservedB, raceFreeB]
 
+/-- `CopyPreparation::is_eligible` refines `Native.eligiblePath` together with the overflow-free
+64-bit destination range bound `destination + capacity ≤ U64.max` (matching
+`Profile.Wires.Native.pathChecks`). -/
 theorem copy_is_eligible_refines (c : copy_plan.CopyPreparation) (l : layout.NativeLayout) (h : U32)
     (s : Option copy_plan.CopyService) (a : Agreement) (hl : LayoutOf l a)
     (hp : a.path = absPath (.PrivateCopy c)) (hs : a.copyService = absService s) :
-    copy_plan.CopyPreparation.impl.is_eligible c l h s = ok (eligiblePath a h.val) := by
+    copy_plan.CopyPreparation.impl.is_eligible c l h s =
+      ok (eligiblePath a h.val && decide (c.destination.val + c.capacity.val ≤ U64.max)) := by
   unfold copy_plan.CopyPreparation.impl.is_eligible eligiblePath
   obtain ⟨e, he, _, ho⟩ := extent_spec l h
   rw [hp, hs, reserved_and_safe_eq, service_balanced_eq]
-  simp only [absPath, layout.NativeLayout.impl.alignment, bind_ok, lift, divisible_eq, he,
-    layout.LayoutExtent.impl.outer_len, cast_u64_u32, extent_of_layout hl, ← ho]
+  simp only [absPath, layout.NativeLayout.impl.alignment, bind_ok, lift, checked_add_is_some_iff,
+    divisible_eq, he, layout.LayoutExtent.impl.outer_len, from_u64_u32_val, extent_of_layout hl, ← ho]
   cases reservedB c.reservation <;> cases raceFreeB c.mechanism <;>
     cases ((absService s).all fun p => p.1 == p.2) <;> simp
-  by_cases h1 : c.destination.val = 0 <;> simp [h1, hl.2]
+  by_cases h1 : c.destination.val = 0 <;>
+    by_cases hdiv : c.destination.val % l.alignment_bytes.val = 0 <;>
+    simp [h1, hdiv, hl.2, Bool.and_comm]
 
-theorem checked_add_cases (x y : U64) :
-    (U64.checked_add x y = none ∧ 18446744073709551615 < x.val + y.val) ∨
-      (∃ z, U64.checked_add x y = some z ∧ z.val = x.val + y.val) := by
-  have h := core.num.checked_add_UScalar_bv_spec x y
-  simp only [U64.checked_add]
-  split at h
-  · rename_i z hz; exact Or.inr ⟨z, hz, h.2.1⟩
-  · rename_i hz; exact Or.inl ⟨hz, by simpa using h⟩
-
+/-- `CopyPreparation::permits` refines `Native.permitted` together with overflow-free 64-bit bounds
+for both destination and source allocations (matching `Profile.Wires.Native.legalAccessOK`). -/
 theorem copy_permits_refines (c : copy_plan.CopyPreparation) (l : layout.NativeLayout)
     (rf : view.ArrivalFrame) (s : Option copy_plan.CopyService) (a : Agreement) (f : Frame)
     (hl : LayoutOf l a) (hs : a.copyService = absService s) (hf : FrameOf rf f) :
-    copy_plan.CopyPreparation.impl.permits c l rf s = ok (permitted (absPath (.PrivateCopy c)) a f) := by
+    copy_plan.CopyPreparation.impl.permits c l rf s =
+      ok (permitted (absPath (.PrivateCopy c)) a f &&
+        decide (c.destination.val + c.capacity.val ≤ U64.max ∧ f.base + f.capacity ≤ U64.max)) := by
   obtain ⟨hb, hc, _, _, hlen, _, _, _⟩ := hf
   unfold copy_plan.CopyPreparation.impl.permits permitted
   rw [hs, reserved_and_safe_eq, service_balanced_eq]
   simp only [absPath, hb, hc, hlen, hl.2, lift, bind_ok, layout.NativeLayout.impl.alignment, divisible_eq,
-    cast_u64_u32]
-  have hbase : rf.base.val ≤ 18446744073709551615 := by scalar_tac
-  have hdst : c.destination.val ≤ 18446744073709551615 := by scalar_tac
-  have hcap1 : c.capacity.val ≤ 18446744073709551615 := by scalar_tac
-  have hcap2 : rf.capacity.val ≤ 18446744073709551615 := by scalar_tac
+    from_u64_u32_val]
   rcases checked_add_cases c.destination c.capacity with ⟨h1, h1'⟩ | ⟨z1, h1, h1'⟩ <;>
-  rcases checked_add_cases rf.base rf.capacity with ⟨h2, h2'⟩ | ⟨z2, h2, h2'⟩ <;>
-  simp only [h1, h2, bind_ok] <;>
-  cases reservedB c.reservation <;> cases raceFreeB c.mechanism <;>
-    cases ((absService s).all fun p => p.1 == p.2) <;> (try simp) <;>
-  by_cases e1 : c.destination.val = 0 <;> by_cases e2 : c.destination.val = rf.base.val <;>
-  by_cases e3 : c.destination.val % l.alignment_bytes.val = 0 <;>
-  by_cases e4 : rf.payload_len.val ≤ c.capacity.val <;>
-  (try simp [e1, e2, e3, e4, h1', h2', h1, h2]) <;> omega
+  rcases checked_add_cases rf.base rf.capacity with ⟨h2, h2'⟩ | ⟨z2, h2, h2'⟩
+  · simp only [u64_max_eq] at h1' h2'
+    simp [h1]; omega
+  · simp only [u64_max_eq] at h1'
+    simp [h1]; omega
+  · simp only [u64_max_eq] at h2'
+    simp [h1, h2]; omega
+  · have hz1 : c.destination.val + c.capacity.val ≤ U64.max := by
+      have hb : z1.val < 18446744073709551616 := by have := z1.hBounds; simpa using this
+      rw [u64_max_eq]; omega
+    have hz2 : rf.base.val + rf.capacity.val ≤ U64.max := by
+      have hb : z2.val < 18446744073709551616 := by have := z2.hBounds; simpa using this
+      rw [u64_max_eq]; omega
+    simp only [h1, h2, hz1, hz2, and_self, decide_true, Bool.and_true]
+    cases reservedB c.reservation <;> cases raceFreeB c.mechanism <;>
+      cases ((absService s).all fun p => p.1 == p.2) <;> simp
+    by_cases e1 : c.destination.val = 0 <;> by_cases e2 : c.destination.val = rf.base.val <;>
+    by_cases e3 : c.destination.val % l.alignment_bytes.val = 0 <;>
+    by_cases e4 : rf.payload_len.val ≤ c.capacity.val <;>
+    by_cases e5 : c.destination.val + c.capacity.val ≤ rf.base.val <;>
+    by_cases e6 : rf.base.val + rf.capacity.val ≤ c.destination.val <;>
+    simp [e1, e2, e3, e4, e5, e6, h1', h2']
 
 theorem access_is_eligible_refines (p : view.AccessPath) (l : layout.NativeLayout) (h : U32)
     (s : Option copy_plan.CopyService) (a : Agreement) (hl : LayoutOf l a)
     (hp : a.path = absPath p) (hs : a.copyService = absService s) :
-    view.AccessPath.impl.is_eligible p l h s = ok (eligiblePath a h.val) := by
+    view.AccessPath.impl.is_eligible p l h s =
+      ok (eligiblePath a h.val &&
+        match p with
+        | .Direct _ => true
+        | .PrivateCopy c => decide (c.destination.val + c.capacity.val ≤ U64.max)) := by
   cases p with
   | Direct q =>
-    simp only [view.AccessPath.impl.is_eligible, peer_eligible_eq, eligiblePath, hp, absPath]
+    simp only [view.AccessPath.impl.is_eligible, peer_eligible_eq, eligiblePath, hp, absPath, Bool.and_true]
   | PrivateCopy c =>
     simp only [view.AccessPath.impl.is_eligible]
     exact copy_is_eligible_refines c l h s a hl hp hs
@@ -116,13 +136,85 @@ theorem access_is_eligible_refines (p : view.AccessPath) (l : layout.NativeLayou
 theorem access_permits_refines (p : view.AccessPath) (l : layout.NativeLayout) (rf : view.ArrivalFrame)
     (s : Option copy_plan.CopyService) (a : Agreement) (f : Frame) (hl : LayoutOf l a)
     (hs : a.copyService = absService s) (hf : FrameOf rf f) :
-    view.AccessPath.impl.permits p l rf s = ok (permitted (absPath p) a f) := by
+    view.AccessPath.impl.permits p l rf s =
+      ok (permitted (absPath p) a f &&
+        match p with
+        | .Direct _ => true
+        | .PrivateCopy c =>
+            decide (c.destination.val + c.capacity.val ≤ U64.max ∧ f.base + f.capacity ≤ U64.max)) := by
   cases p with
   | Direct q =>
-    simp only [view.AccessPath.impl.permits, direct_view_permits_eq, permitted, absPath, hf.2.2.2.2.2.2.1]
+    simp only [view.AccessPath.impl.permits, direct_view_permits_eq, permitted, absPath,
+      hf.2.2.2.2.2.2.1, Bool.and_true]
   | PrivateCopy c =>
     simp only [view.AccessPath.impl.permits]
     exact copy_permits_refines c l rf s a f hl hs hf
+
+/-- Bridge to live `UPProtocol.Spec.Profile.Wires.Native.legalAccessOK`: whenever `storage_ok` and
+`AccessPath::permits` both accept an owned frame on a 64-bit platform (`addressLimit = 2 ^ 64`),
+`Profile.Wires.Native.legalAccessOK` holds. -/
+theorem storage_and_permits_imply_profile_legalAccessOK
+    (ctx : UPProtocol.Profile.Wires.Native.ProfileContext) (p : view.AccessPath)
+    (l : layout.NativeLayout) (rf : view.ArrivalFrame) (s : Option copy_plan.CopyService)
+    (a : Agreement) (f : Frame)
+    (hlim : ctx.addressLimit = 2 ^ 64) (hrec : f.records = .owned)
+    (hl : LayoutOf l a) (hp : a.path = absPath p) (hs : a.copyService = absService s)
+    (hf : FrameOf rf f)
+    (hst : view.ArrivalFrame.impl.storage_ok rf = ok true)
+    (hpm : view.AccessPath.impl.permits p l rf s = ok true) :
+    UPProtocol.Profile.Wires.Native.legalAccessOK ctx a f = true := by
+  rw [storage_ok_refines rf a f hf] at hst
+  rw [access_permits_refines p l rf s a f hl hs hf] at hpm
+  simp only [ok.injEq, Bool.and_eq_true, decide_eq_true_eq] at hst hpm
+  obtain ⟨hst_ok, hbase_cap⟩ := hst
+  obtain ⟨hpm_ok, hpm_rng⟩ := hpm
+  unfold storageOK at hst_ok
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hst_ok
+  obtain ⟨_, hbase0, hlen_cap, hlen_ini⟩ := hst_ok
+  have hbase_lt : f.base < 2 ^ 64 := by
+    rw [hf.1]; have := rf.base.hBounds; simpa using this
+  have hbase_sum : f.base + f.capacity ≤ 2 ^ 64 := by
+    simp only [u64_max_eq] at hbase_cap; omega
+  unfold UPProtocol.Profile.Wires.Native.legalAccessOK
+    UPProtocol.Profile.Wires.Native.payloadContained
+    UPProtocol.Profile.Wires.Native.backingFree
+  rw [hp, hrec, hlim]
+  cases p with
+  | Direct q =>
+    unfold permitted at hpm_ok
+    simp only [absPath, Bool.and_eq_true, decide_eq_true_eq] at hpm_ok ⊢
+    exact ⟨hpm_ok.1, hlen_cap, hbase0, hbase_lt, hbase_sum, hlen_ini⟩
+  | PrivateCopy c =>
+    unfold permitted at hpm_ok
+    simp only [absPath, Bool.and_eq_true, decide_eq_true_eq] at hpm_ok hpm_rng ⊢
+    obtain ⟨⟨⟨hres, hsafe⟩, _⟩, hdest0, hne, _, hlen_dest, hdisj⟩ := hpm_ok
+    have hdest_lt : c.destination.val < 2 ^ 64 := by
+      have := c.destination.hBounds; simpa using this
+    have hdest_sum : c.destination.val + c.capacity.val ≤ 2 ^ 64 := by
+      have := hpm_rng.1; simp only [u64_max_eq] at this; omega
+    exact ⟨⟨⟨⟨⟨hlen_cap, hbase0, hbase_lt, hbase_sum, hlen_ini⟩, hres⟩, hsafe⟩,
+      hdest0, hdest_lt, hdest_sum, hne, hlen_dest⟩, hdisj⟩
+
+/-- Bridge to live `UPProtocol.Spec.Profile.Wires.Native.pathChecks`: a reserved, race-free,
+non-null copy destination whose `destination + capacity` overflows `U64.max` is refused by both
+`CopyPreparation::is_eligible` and `Profile.Wires.Native.pathChecks` (`.addressRange U64.max`). -/
+theorem copy_wrap_refused_matches_profile_pathChecks
+    (ctx : UPProtocol.Profile.Wires.Native.ProfileContext) (c : copy_plan.CopyPreparation)
+    (l : layout.NativeLayout) (h : U32) (s : Option copy_plan.CopyService) (a : Agreement)
+    (hlim : ctx.addressLimit = U64.max) (hl : LayoutOf l a)
+    (hp : a.path = absPath (.PrivateCopy c)) (hs : a.copyService = absService s)
+    (hres : c.reservation = .Reserved) (hsafe : c.mechanism = .RaceFree)
+    (hdest0 : c.destination.val ≠ 0) (hwrap : U64.max < c.destination.val + c.capacity.val) :
+    copy_plan.CopyPreparation.impl.is_eligible c l h s = ok false ∧
+      UPProtocol.Profile.Wires.Native.pathChecks ctx a h.val = some (.addressRange U64.max) := by
+  simp only [u64_max_eq] at hwrap
+  constructor
+  · rw [copy_is_eligible_refines c l h s a hl hp hs]
+    simp; omega
+  · unfold UPProtocol.Profile.Wires.Native.pathChecks
+    rw [hp, hlim]
+    simp [absPath, hres, hsafe, reservedB, raceFreeB, hdest0]
+    omega
 
 theorem judged_address_refines (p : view.AccessPath) (rf : view.ArrivalFrame) (a : Agreement) (f : Frame)
     (hp : a.path = absPath p) (hf : FrameOf rf f) :
@@ -149,8 +241,8 @@ theorem staged_header_bytes_refines (plan : copy_plan.CopyPlan) {m : Mode} {a : 
       simp_all [copy_plan.CopyPlan.impl.staged_header_bytes, copyTrace]
   | some x =>
     cases x <;> cases img <;> cases wl <;>
-      simp_all [copy_plan.CopyPlan.impl.staged_header_bytes, copyTrace, absAdmitted] <;>
-      exact ⟨_, rfl, rfl⟩
+      simp_all [copy_plan.CopyPlan.impl.staged_header_bytes, copyTrace, absAdmitted]
+    exact ⟨_, rfl, rfl⟩
 
 theorem copied_payload_bytes_refines (plan : copy_plan.CopyPlan) {m : Mode} {a : Agreement} {f : Frame}
     (r : Report) (img : Option (CopyWitness m a f)) (hs : r.staged = plan.staged.map absAdmitted)

@@ -7,18 +7,14 @@ import UpWireNativeCore.Access
 Covers `NativeProfile::{header_len,is_supported_header,admitted_extent,select_response,select,
 write_branch,write_extent}`, `AdmittedExtent::branch`, `VerifiedShape::exposes_value`, the derived
 `PartialEq` implementations of `AccessBranch` and `AdmittedExtent`, and the private response
-method check against `Native.{header,supportedHeader,admittedExtent,selectResponse,select,
-writeBranch,writeExtent,AdmittedExtent.branch,Shape.value}` and `E2E.{methodOK,responseTuple}`.
+method check against live `UPProtocol.Spec.Wires.Native` and `UPProtocol.Spec.Wires.Profile`,
+including fail-closed truncation rejection (`frame.len() < H`).
 -/
 
 open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires UPProtocol.Wires.E2E UPProtocol.Wires.Native
 
 namespace UpWireNativeCore
-set_option linter.unusedSimpArgs false
-set_option linter.unusedTactic false
-set_option linter.unnecessarySimpa false
-set_option linter.unnecessarySeqFocus false
 
 /-- The header length constant of a profile. -/
 def hdrU : profile.NativeProfile → U32
@@ -70,21 +66,40 @@ theorem admitted_extent_refines (p : profile.NativeProfile) (l : layout.NativeLa
     by_cases h : n.val = e.outer_bytes.val <;> by_cases h48 : e.outer_bytes.val = 48 <;>
       by_cases hn : n.val = 48 <;> simp [h, h48, hn, u64_eq_iff, concAdmitted]
 
+/-- `header_pair_clear` rejects truncated frames (`< 48` octets) with `none` and otherwise decides
+`E2E.field (oct frame) 29 1 = 0 ∧ E2E.field (oct frame) 30 2 = 0`. -/
 theorem header_pair_clear_eq (frame : Slice U8) :
     profile.header_pair_clear frame =
-      ok (decide (E2E.field (oct frame) 29 1 = 0 ∧ E2E.field (oct frame) 30 2 = 0)) := by
+      ok (if frame.length < 48 then none
+        else some (decide (E2E.field (oct frame) 29 1 = 0 ∧ E2E.field (oct frame) 30 2 = 0))) := by
   unfold profile.header_pair_clear
-  obtain ⟨r1, h1, v1⟩ := read_field_spec frame 29#usize 1#usize (by simp)
-  obtain ⟨r2, h2, v2⟩ := read_field_spec frame 30#usize 2#usize (by simp)
-  simp only [h1, h2, bind_ok]
-  simp at v1 v2
-  by_cases c1 : E2E.field (oct frame) 29 1 = 0 <;> simp [u128_eq_iff, v1, v2, c1]
+  have hm : (core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN).val = 48 := by
+    rw [from_u64_u32_val]; simp [profile.METHOD_HEADER_LEN]
+  have hlen : (UScalar.cast UScalarTy.U64 (Slice.len frame)).val = frame.length := by
+    rw [cast_u64_len]
+  simp only [usize_to_u64_eq, u32_to_u64_eq, bind_ok]
+  by_cases hshort : frame.length < 48
+  · have hlt : UScalar.cast UScalarTy.U64 (Slice.len frame) <
+        core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN := by
+      change (UScalar.cast UScalarTy.U64 (Slice.len frame)).val < _
+      rw [hlen, hm]; exact hshort
+    simp only [hlt, hshort, ↓reduceIte]
+  · have hge : ¬ UScalar.cast UScalarTy.U64 (Slice.len frame) <
+        core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN := by
+      intro hlt
+      change (UScalar.cast UScalarTy.U64 (Slice.len frame)).val < _ at hlt
+      rw [hlen, hm] at hlt; omega
+    obtain ⟨r1, h1, v1⟩ := read_field_some_of_le frame 29#usize 1#usize (by scalar_tac) (by scalar_tac)
+    obtain ⟨r2, h2, v2⟩ := read_field_some_of_le frame 30#usize 2#usize (by scalar_tac) (by scalar_tac)
+    simp at v1 v2
+    simp only [hge, hshort, ↓reduceIte, h1, h2, bind_ok]
+    by_cases c1 : E2E.field (oct frame) 29 1 = 0 <;> simp [u128_eq_iff, v1, v2, c1]
 
 theorem select_response_eq (e : U64) (frame : Slice U8) :
     profile.NativeProfile.impl.select_response e frame =
       ok ((selectResponse e.val (oct frame)).map concBranch) := by
   unfold profile.NativeProfile.impl.select_response selectResponse
-  simp only [lift, bind_ok, header_pair_clear_eq, oct_length]
+  simp only [usize_to_u64_eq, bind_ok, header_pair_clear_eq, oct_length]
   have hl : (UScalar.cast UScalarTy.U64 (Slice.len frame)).val = frame.length := by
     rw [cast_u64_len]
   by_cases c1 : frame.length = 48 <;> by_cases c2 : e.val = 48 <;> by_cases c3 : frame.length = e.val <;>
@@ -97,7 +112,7 @@ theorem select_refines (p : profile.NativeProfile) (l : layout.NativeLayout) (fr
   obtain ⟨e, he, ho⟩ := outer_extent p l
   unfold profile.NativeProfile.impl.select Native.select
   rw [header_len_eq]
-  simp only [bind_ok, he, layout.LayoutExtent.impl.outer_len, lift]
+  simp only [bind_ok, he, layout.LayoutExtent.impl.outer_len, usize_to_u64_eq]
   have hx : extent a (header m) = e.outer_bytes.val := by
     rw [extent_of_layout hl, header_of_profile hp, ho]
   have hlen : (UScalar.cast UScalarTy.U64 (Slice.len frame)).val = (oct frame).length := by
@@ -112,28 +127,88 @@ theorem select_refines (p : profile.NativeProfile) (l : layout.NativeLayout) (fr
   · obtain ⟨c, tie, rfl⟩ := hp
     simp only [select_response_eq, hx]
 
+/-- `AdmittedExtent::branch` fails closed with `Length` on truncated `< 48`-octet response images
+(`HeaderOnly` / `EqualExtent`) and otherwise refines `Native.AdmittedExtent.branch`. -/
 theorem branch_eq (x : profile.AdmittedExtent) (image : Slice U8) :
     profile.AdmittedExtent.impl.branch x image =
-      ok (concBranch (Native.AdmittedExtent.branch (absAdmitted x) (oct image))) := by
+      ok (match x with
+        | .Value => .Ok .Value
+        | .HeaderOnly => if image.length < 48 then .Err .Length else .Ok .HeaderOnly
+        | .EqualExtent =>
+            if image.length < 48 then .Err .Length
+            else .Ok (concBranch (Native.AdmittedExtent.branch .tie (oct image)))) := by
+  have hm : (core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN).val = 48 := by
+    rw [from_u64_u32_val]; simp [profile.METHOD_HEADER_LEN]
+  have hlen : (UScalar.cast UScalarTy.U64 (Slice.len image)).val = image.length := by
+    rw [cast_u64_len]
   cases x
   · rfl
-  · rfl
-  · simp only [profile.AdmittedExtent.impl.branch, header_pair_clear_eq, bind_ok, absAdmitted,
-      Native.AdmittedExtent.branch]
-    by_cases c : E2E.field (oct image) 29 1 = 0 ∧ E2E.field (oct image) 30 2 = 0 <;> simp [c, concBranch]
+  · unfold profile.AdmittedExtent.impl.branch
+    simp only [usize_to_u64_eq, u32_to_u64_eq, bind_ok]
+    by_cases hshort : image.length < 48
+    · have hlt : UScalar.cast UScalarTy.U64 (Slice.len image) <
+          core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN := by
+        change (UScalar.cast UScalarTy.U64 (Slice.len image)).val < _
+        rw [hlen, hm]; exact hshort
+      simp [hlt, hshort]
+    · have hge : ¬ UScalar.cast UScalarTy.U64 (Slice.len image) <
+          core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN := by
+        intro hlt
+        change (UScalar.cast UScalarTy.U64 (Slice.len image)).val < _ at hlt
+        rw [hlen, hm] at hlt; omega
+      simp [hge, hshort]
+  · unfold profile.AdmittedExtent.impl.branch
+    rw [header_pair_clear_eq]
+    simp only [bind_ok]
+    by_cases hshort : image.length < 48
+    · simp [hshort]
+    · simp only [hshort, ↓reduceIte, Native.AdmittedExtent.branch]
+      by_cases c : E2E.field (oct image) 29 1 = 0 ∧ E2E.field (oct image) 30 2 = 0 <;>
+        simp [c, concBranch]
 
+/-- `NativeProfile::write_branch` fails closed with `Length` whenever `frame` is shorter than the
+route's fixed header `headerOf p`, and otherwise refines `Native.writeBranch`. -/
 theorem write_branch_eq (p : profile.NativeProfile) (frame : Slice U8) :
     profile.NativeProfile.impl.write_branch p frame =
-      ok (concBranch (writeBranch (headerOf p) (oct frame))) := by
+      ok (if frame.length < headerOf p then .Err .Length
+        else .Ok (concBranch (writeBranch (headerOf p) (oct frame)))) := by
   unfold profile.NativeProfile.impl.write_branch writeBranch
   rw [header_len_eq]
-  obtain ⟨r1, h1, v1⟩ := read_field_spec frame 28#usize 1#usize (by simp)
-  obtain ⟨r2, h2, v2⟩ := read_field_spec frame 29#usize 1#usize (by simp)
-  simp at v1 v2
-  have hm : profile.METHOD_HEADER_LEN = 48#u32 := by simp [profile.METHOD_HEADER_LEN]
-  simp only [bind_ok, h1, h2, hm]
-  by_cases c1 : E2E.field (oct frame) 28 1 = 3 <;> by_cases c2 : E2E.field (oct frame) 29 1 = 0 <;>
-    cases p <;> simp [hdrU, headerOf, concBranch, u128_eq_iff, v1, v2, c1, c2]
+  simp only [usize_to_u64_eq, u32_to_u64_eq, bind_ok]
+  have hlen : (UScalar.cast UScalarTy.U64 (Slice.len frame)).val = frame.length := by
+    rw [cast_u64_len]
+  have hh : (core.convert.num.FromU64U32.from (hdrU p)).val = headerOf p := by
+    rw [from_u64_u32_val, hdrU_val]
+  by_cases hshort : frame.length < headerOf p
+  · have hlt : UScalar.cast UScalarTy.U64 (Slice.len frame) <
+        core.convert.num.FromU64U32.from (hdrU p) := by
+      change (UScalar.cast UScalarTy.U64 (Slice.len frame)).val < _
+      rw [hlen, hh]; exact hshort
+    simp [hlt, hshort]
+  · have hge : ¬ UScalar.cast UScalarTy.U64 (Slice.len frame) <
+        core.convert.num.FromU64U32.from (hdrU p) := by
+      intro hlt
+      change (UScalar.cast UScalarTy.U64 (Slice.len frame)).val < _ at hlt
+      rw [hlen, hh] at hlt; omega
+    simp only [hge, hshort, ↓reduceIte]
+    have hm : profile.METHOD_HEADER_LEN = 48#u32 := by simp [profile.METHOD_HEADER_LEN]
+    cases p
+    · simp [hdrU, headerOf, hm, concBranch]
+    · simp [hdrU, headerOf, hm, concBranch]
+    · have h48 : 48 ≤ frame.length := by simp [headerOf] at hshort; omega
+      obtain ⟨r1, h1, v1⟩ := read_field_some_of_le frame 28#usize 1#usize (by scalar_tac) (by scalar_tac)
+      obtain ⟨r2, h2, v2⟩ := read_field_some_of_le frame 29#usize 1#usize (by scalar_tac) (by scalar_tac)
+      simp at v1 v2
+      simp only [hdrU, headerOf, hm, ↓reduceIte, h1, h2, bind_ok]
+      by_cases c1 : E2E.field (oct frame) 28 1 = 3 <;> by_cases c2 : E2E.field (oct frame) 29 1 = 0 <;>
+        simp [u128_eq_iff, v1, v2, c1, c2, concBranch]
+    · have h48 : 48 ≤ frame.length := by simp [headerOf] at hshort; omega
+      obtain ⟨r1, h1, v1⟩ := read_field_some_of_le frame 28#usize 1#usize (by scalar_tac) (by scalar_tac)
+      obtain ⟨r2, h2, v2⟩ := read_field_some_of_le frame 29#usize 1#usize (by scalar_tac) (by scalar_tac)
+      simp at v1 v2
+      simp only [hdrU, headerOf, hm, ↓reduceIte, h1, h2, bind_ok]
+      by_cases c1 : E2E.field (oct frame) 28 1 = 3 <;> by_cases c2 : E2E.field (oct frame) 29 1 = 0 <;>
+        simp [u128_eq_iff, v1, v2, c1, c2, concBranch]
 
 theorem write_extent_refines (p : profile.NativeProfile) (l : layout.NativeLayout) (br : profile.AccessBranch)
     (m : Mode) (a : Agreement) (hp : ProfileOf p m) (hl : LayoutOf l a) :
@@ -144,8 +219,8 @@ theorem write_extent_refines (p : profile.NativeProfile) (l : layout.NativeLayou
   · refine ⟨e.outer_bytes, ?_, ?_⟩
     · simp [profile.NativeProfile.impl.write_extent, header_len_eq, he, layout.LayoutExtent.impl.outer_len]
     · simp [writeExtent, absBranch, ho, extent_of_layout hl]
-  · refine ⟨UScalar.cast UScalarTy.U64 (hdrU p), ?_, ?_⟩
-    · simp [profile.NativeProfile.impl.write_extent, header_len_eq]
+  · refine ⟨core.convert.num.FromU64U32.from (hdrU p), ?_, ?_⟩
+    · simp [profile.NativeProfile.impl.write_extent, header_len_eq, u32_to_u64_eq]
     · simp [writeExtent, absBranch]
 
 theorem exposes_value_eq (s : profile.VerifiedShape) :
@@ -187,17 +262,38 @@ theorem response_tuple_eq (r s f : U128) :
     · exact absurd (by assumption) h3'
     · rfl
 
+/-- `response_method_ok` rejects truncated frames (`< 48` octets) and otherwise equals
+`E2E.methodOK .response (oct frame)`. -/
 theorem response_method_ok_eq (frame : Slice U8) :
-    profile.response_method_ok frame = ok (methodOK .response (oct frame)) := by
+    profile.response_method_ok frame =
+      ok (decide (48 ≤ frame.length) && methodOK .response (oct frame)) := by
   unfold profile.response_method_ok methodOK
-  obtain ⟨r1, h1, v1⟩ := read_field_spec frame 28#usize 1#usize (by simp)
-  obtain ⟨r2, h2, v2⟩ := read_field_spec frame 33#usize 7#usize (by simp)
-  obtain ⟨r3, h3, v3⟩ := read_field_spec frame 29#usize 1#usize (by simp)
-  obtain ⟨r4, h4, v4⟩ := read_field_spec frame 30#usize 2#usize (by simp)
-  obtain ⟨r5, h5, v5⟩ := read_field_spec frame 32#usize 1#usize (by simp)
-  simp at v1 v2 v3 v4 v5
-  simp only [h1, h2, h3, h4, h5, bind_ok, response_tuple_eq, v3, v4, v5]
-  by_cases c1 : E2E.field (oct frame) 28 1 = 3 <;> by_cases c2 : E2E.field (oct frame) 33 7 = 0 <;>
-    simp [u128_eq_iff, v1, v2, c1, c2]
+  have hm : (core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN).val = 48 := by
+    rw [from_u64_u32_val]; simp [profile.METHOD_HEADER_LEN]
+  have hlen : (UScalar.cast UScalarTy.U64 (Slice.len frame)).val = frame.length := by
+    rw [cast_u64_len]
+  simp only [usize_to_u64_eq, u32_to_u64_eq, bind_ok]
+  by_cases hshort : frame.length < 48
+  · have hlt : UScalar.cast UScalarTy.U64 (Slice.len frame) <
+        core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN := by
+      change (UScalar.cast UScalarTy.U64 (Slice.len frame)).val < _
+      rw [hlen, hm]; exact hshort
+    simp [hlt, show ¬ 48 ≤ frame.length by omega]
+  · have hge : ¬ UScalar.cast UScalarTy.U64 (Slice.len frame) <
+        core.convert.num.FromU64U32.from profile.METHOD_HEADER_LEN := by
+      intro hlt
+      change (UScalar.cast UScalarTy.U64 (Slice.len frame)).val < _ at hlt
+      rw [hlen, hm] at hlt; omega
+    have h48 : 48 ≤ frame.length := by omega
+    obtain ⟨r1, h1, v1⟩ := read_field_some_of_le frame 28#usize 1#usize (by scalar_tac) (by scalar_tac)
+    obtain ⟨r2, h2, v2⟩ := read_field_some_of_le frame 33#usize 7#usize (by scalar_tac) (by scalar_tac)
+    obtain ⟨r3, h3, v3⟩ := read_field_some_of_le frame 29#usize 1#usize (by scalar_tac) (by scalar_tac)
+    obtain ⟨r4, h4, v4⟩ := read_field_some_of_le frame 30#usize 2#usize (by scalar_tac) (by scalar_tac)
+    obtain ⟨r5, h5, v5⟩ := read_field_some_of_le frame 32#usize 1#usize (by scalar_tac) (by scalar_tac)
+    simp at v1 v2 v3 v4 v5
+    simp only [hge, h48, decide_true, Bool.true_and, ↓reduceIte, h1, h2, h3, h4, h5, bind_ok,
+      response_tuple_eq, v3, v4, v5]
+    by_cases c1 : E2E.field (oct frame) 28 1 = 3 <;> by_cases c2 : E2E.field (oct frame) 33 7 = 0 <;>
+      simp [u128_eq_iff, v1, v2, c1, c2]
 
 end UpWireNativeCore

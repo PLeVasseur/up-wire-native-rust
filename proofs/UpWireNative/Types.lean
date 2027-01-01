@@ -147,7 +147,7 @@ structure copy_plan.CopyPreparation where
   mechanism : copy_plan.CopyMechanism
 
 /-- [up_wire_native::view::AccessPath]
-    Source: 'crates/up-wire-native/src/view.rs', lines 153:0-158:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 155:0-160:1
     Visibility: public -/
 @[discriminant isize]
 inductive view.AccessPath where
@@ -165,7 +165,7 @@ inductive profile.NativeProfile where
 | Response : profile.NativeProfile
 
 /-- [up_wire_native::layout::WriterRequirement]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 413:0-420:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 423:0-430:1
     Visibility: public -/
 structure layout.WriterRequirement where
   fingerprint : Std.U64
@@ -173,7 +173,7 @@ structure layout.WriterRequirement where
   selector : Option Std.U64
 
 /-- [up_wire_native::layout::NativeLayout]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 172:0-175:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 173:0-176:1
     Visibility: public -/
 structure layout.NativeLayout where
   size_bytes : Std.U32
@@ -193,7 +193,7 @@ structure copy_plan.CopyService where
   service_level : Std.U32
 
 /-- [up_wire_native::layout::NativeWire]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 449:0-457:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 459:0-467:1
     Visibility: public -/
 structure layout.NativeWire where
   agreed_layout : layout.NativeLayout
@@ -212,7 +212,7 @@ structure arrival.ScreenedArrival where
   frame : view.ArrivalFrame
 
 /-- [up_wire_native::view::DirectAccessCheck]
-    Source: 'crates/up-wire-native/src/view.rs', lines 133:0-138:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 135:0-140:1
     Visibility: public -/
 structure view.DirectAccessCheck where
   peer : view.PeerCompatibility
@@ -228,14 +228,14 @@ inductive profile.AdmittedExtent where
 | EqualExtent : profile.AdmittedExtent
 
 /-- [up_wire_native::layout::LayoutExtent]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 181:0-184:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 182:0-185:1
     Visibility: public -/
 structure layout.LayoutExtent where
   offset_bytes : Std.U64
   outer_bytes : Std.U64
 
 /-- [up_wire_native::layout::NativeWireError]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 118:0-141:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 119:0-142:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.NativeWireError where
@@ -277,7 +277,7 @@ structure lease.StorageKey where
   backing_address : Std.U64
 
 /-- [up_wire_native::arrival::AdmittedArrival]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 226:0-233:1
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 229:0-236:1
     Visibility: public -/
 structure arrival.AdmittedArrival where
   image : Slice Std.U8
@@ -288,14 +288,14 @@ structure arrival.AdmittedArrival where
   screened : Bool
 
 /-- [up_wire_native::copy_plan::CopyPlan]
-    Source: 'crates/up-wire-native/src/copy_plan.rs', lines 129:0-132:1
+    Source: 'crates/up-wire-native/src/copy_plan.rs', lines 132:0-135:1
     Visibility: public -/
 structure copy_plan.CopyPlan where
   staged : Option profile.AdmittedExtent
   witnessed_len : Option Std.U64
 
 /-- [up_wire_native::layout::ScalarKind]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 65:0-86:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 66:0-87:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.ScalarKind where
@@ -311,14 +311,14 @@ inductive layout.ScalarKind where
 | F64 : layout.ScalarKind
 
 /-- [up_wire_native::layout::FieldSpan]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 106:0-111:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 107:0-112:1
     Visibility: public -/
 structure layout.FieldSpan where
   offset : Std.U32
   size : Std.U32
 
 /-- [up_wire_native::layout::LayoutAgreement]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 326:0-331:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 336:0-341:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.LayoutAgreement where
@@ -326,7 +326,7 @@ inductive layout.LayoutAgreement where
 | Divergent : layout.LayoutAgreement
 
 /-- [up_wire_native::layout::DeclarationCheck]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 337:0-342:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 347:0-352:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.DeclarationCheck where
@@ -334,7 +334,7 @@ inductive layout.DeclarationCheck where
 | Rejected : layout.DeclarationCheck
 
 /-- [up_wire_native::layout::ReleaseCheck]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 348:0-355:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 358:0-365:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.ReleaseCheck where
@@ -343,7 +343,7 @@ inductive layout.ReleaseCheck where
 | Inconsistent : layout.ReleaseCheck
 
 /-- [up_wire_native::layout::RegistryState]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 361:0-369:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 371:0-379:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.RegistryState where
@@ -352,7 +352,7 @@ inductive layout.RegistryState where
 | Invalid : layout.RegistryState
 
 /-- [up_wire_native::layout::LayoutEvidence]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 375:0-384:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 385:0-394:1
     Visibility: public -/
 structure layout.LayoutEvidence where
   value : layout.NativeLayout
@@ -361,21 +361,21 @@ structure layout.LayoutEvidence where
   release : layout.ReleaseCheck
 
 /-- [up_wire_native::layout::EncodingEvidence]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 390:0-396:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 400:0-406:1
     Visibility: public -/
 structure layout.EncodingEvidence where
   encoding_id : Std.U16
   registry : layout.RegistryState
 
 /-- [up_wire_native::layout::AccessEvidence]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 402:0-407:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 412:0-417:1
     Visibility: public -/
 structure layout.AccessEvidence where
   path : view.AccessPath
   copy_service : Option copy_plan.CopyService
 
 /-- [up_wire_native::layout::WireSetup]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 429:0-442:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 439:0-452:1
     Visibility: public -/
 structure layout.WireSetup where
   route : profile.NativeProfile
@@ -490,7 +490,7 @@ inductive lease.TransmitState where
 | Returned : lease.TransmitState
 
 /-- [up_wire_native::lease::StagingBuffer]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 639:0-641:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 646:0-648:1
     Visibility: public -/
 structure lease.StagingBuffer where
   header_image : Array Std.U8 48#usize

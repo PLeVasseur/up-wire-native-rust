@@ -3,11 +3,12 @@
 //!
 //! The crate checks a released native layout agreement at setup, admits native arrivals in the
 //! specified pre-copy and post-copy order, issues leases only on screened Plain routes, tracks deadline progress, and
-//! sequences single-use transmit storage. Every public operation refines the frozen
-//! `UPProtocol.Spec.Wires.{Native,Lease,Profile}` specification.
+//! sequences single-use transmit storage. Every public operation refines the live
+//! `UPProtocol.Spec.Wires.{Native,Lease,Profile}` and `UPProtocol.Spec.Profile.Wires.Native`
+//! specifications (`up-spec-lean4` `v0.12.0`).
 //!
 //! PRODUCTION = NO-GO. SILICON_QUALIFICATION = NO-GO. ASIL-B = NO-GO.
-//! Emulation evidence is QEMU_EMULATED_ONLY.
+//! QEMU_EMULATED_ONLY. PRODUCT_QUALIFICATION_PASS = false.
 //!
 //! # Examples
 //!
@@ -93,6 +94,9 @@
 #![forbid(unsafe_code)]
 // `Debug` impls are compiled out for Charon, so the lint must be too.
 #![cfg_attr(not(charon), deny(missing_debug_implementations))]
+
+#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]
+compile_error!("up-wire-native supports only 32-bit and 64-bit pointer widths");
 
 mod arrival;
 mod copy_plan;

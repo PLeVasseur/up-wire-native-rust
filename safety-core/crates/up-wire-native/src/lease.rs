@@ -8,7 +8,7 @@
 
 use crate::arrival::AdmittedArrival;
 use crate::copy_plan::CopyMechanism;
-use crate::layout::{divisible, NativeLayout, NativeWire};
+use crate::layout::{divisible, u32_to_u64, usize_to_u64, NativeLayout, NativeWire};
 use crate::profile::{read_field, response_method_ok, AccessBranch, AdmittedExtent, NativeProfile};
 use crate::view::{AccessPath, ArrivalFrame};
 
@@ -284,7 +284,7 @@ pub enum BorrowError {
 impl core::fmt::Display for BorrowError {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             BorrowError::Tie => "response tenure does not match an open call",
             BorrowError::Membership => "raw sender is outside the declared route membership",
             BorrowError::Clock => "required wall-clock reading is unavailable",
@@ -437,7 +437,7 @@ impl TransmitPath {
                 mechanism,
             } => {
                 TransmitPath::forwards_cleanly(*address, *alignment, *mechanism)
-                    && (header_len == 0 || divisible(*address, agreed.alignment() as u64))
+                    && (header_len == 0 || divisible(*address, u32_to_u64(agreed.alignment())))
             }
             _ => true,
         }
@@ -465,7 +465,7 @@ pub enum TransmitError {
 impl core::fmt::Display for TransmitError {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             TransmitError::WrongPhase => "transmit storage is in another phase",
             TransmitError::Forwarding => "forwarding path is not eligible",
             TransmitError::Capacity => "granted capacity is not the route extent",
@@ -563,13 +563,20 @@ impl TransmitState {
         if capacity != agreed.extent(header).outer_len() {
             return Err(TransmitError::Capacity);
         }
-        let branch = wire.profile().write_branch(frame);
-        let len = frame.len() as u64;
+        let branch = match wire.profile().write_branch(frame) {
+            Ok(branch) => branch,
+            Err(_) => return Err(TransmitError::Length),
+        };
+        let len = usize_to_u64(frame.len());
         if len != wire.profile().write_extent(&agreed, branch) || len > capacity {
             return Err(TransmitError::Length);
         }
+        let length_field_48 = match read_field(frame, 4, 4) {
+            Some(field_len) => field_len == 48,
+            None => false,
+        };
         if matches!(branch, AccessBranch::HeaderOnly)
-            && !(response_method_ok(frame) && read_field(frame, 4, 4) == 48)
+            && !(response_method_ok(frame) && length_field_48)
         {
             return Err(TransmitError::ResponseHeader);
         }
@@ -663,7 +670,11 @@ impl StagingBuffer {
     /// Branch selected by the private header pair (`Native.AdmittedExtent.branch .tie`).
     #[must_use = "the selected branch decides whether the Value is checked"]
     pub fn select_branch(&self) -> AccessBranch {
-        AdmittedExtent::EqualExtent.branch(&self.header_image)
+        match AdmittedExtent::EqualExtent.branch(&self.header_image) {
+            Ok(branch) => branch,
+            // Unreachable: `header_image` is always `STAGED_HEADER_LEN` (48) octets.
+            Err(_) => AccessBranch::HeaderOnly,
+        }
     }
 }
 

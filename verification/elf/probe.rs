@@ -551,13 +551,17 @@ fn audit_profile(size: u32, n: u64, image: &[u8], which: u8) {
         _ => NativeProfile::Response,
     };
     let extent = profile.admitted_extent(&layout, n);
-    let branch = profile.write_branch(image).clone();
+    let branch_res = profile.write_branch(image);
     see(profile.header_len());
     see(NativeProfile::is_supported_header(n));
     see(NativeProfile::select_response(n, image));
     see(profile.select(&layout, image));
-    see(profile.write_extent(&layout, branch));
-    see(branch == AccessBranch::Value);
+    see(branch_res);
+    if let Ok(branch) = branch_res {
+        let branch = branch.clone();
+        see(profile.write_extent(&layout, branch));
+        see(branch == AccessBranch::Value);
+    }
     see(extent.map(|x| (x.clone().branch(image), x == AdmittedExtent::Value)));
     see(VerifiedShape::ResponseValue.clone().exposes_value());
 }

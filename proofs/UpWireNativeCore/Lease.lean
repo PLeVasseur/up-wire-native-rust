@@ -9,17 +9,13 @@ wall_reading}`, `WaitProgress::{settle,settle_nested,is_failed}`, `NativeProfile
 `StorageKey::{for_frame,base,generation,backing}`, `NativeLease::{issue_plain,release,key,owner,layout,
 header_len}`, `TransmitPath::forwarding_ok`, `TransmitState::{grant,write_once,transmit,abandon}`,
 `StagingBuffer::{stage,image,select_branch}` and the derived `PartialEq` implementations of
-`ReturnStatus`, `WaitProgress` and `StorageKey`.
+`ReturnStatus`, `WaitProgress` and `StorageKey` against live `UPProtocol.Spec.Wires.Lease`.
 -/
 
 open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires UPProtocol.Wires.E2E UPProtocol.Wires.Native
 
 namespace UpWireNativeCore
-set_option linter.unusedSimpArgs false
-set_option linter.unusedTactic false
-set_option linter.unnecessarySimpa false
-set_option linter.unnecessarySeqFocus false
 
 /-! ## Owners and deadlines -/
 
@@ -30,14 +26,21 @@ theorem owner_release_refines (o : lease.ReturnStatus) (t : lease.ReturnTiming) 
 theorem is_timely_eq {c : Clock} (b : lease.DeadlineBound) :
     lease.DeadlineBound.impl.is_timely b = ok (timely (absBound (c := c) b)) := by
   obtain ⟨l, o⟩ := b
-  cases o <;> simp [lease.DeadlineBound.impl.is_timely, timely, absBound, isWithinDeadline]
-  exact decide_eq_decide.mpr Iff.rfl
+  cases o with
+  | none => rfl
+  | some v =>
+    simp only [lease.DeadlineBound.impl.is_timely, timely, absBound, isWithinDeadline, ok.injEq]
+    exact decide_eq_decide.mpr Iff.rfl
 
 theorem is_live_eq (w : lease.WaitPolicy) : lease.WaitPolicy.impl.is_live w = ok (absWait w).live := by
   cases w with
   | Idle => rfl
   | Bounded op ttl =>
-    cases ttl <;> simp [lease.WaitPolicy.impl.is_live, Wait.live, absWait, is_timely_eq (c := .monotonic)] <;> rfl
+    cases ttl with
+    | none => simp [lease.WaitPolicy.impl.is_live, Wait.live, absWait, is_timely_eq (c := .monotonic)]
+    | some b =>
+      simp [lease.WaitPolicy.impl.is_live, Wait.live, absWait, is_timely_eq (c := .monotonic)]
+      rfl
 
 theorem advance_eq (w : lease.WaitPolicy) (s : lease.WaitSignal) :
     lease.WaitPolicy.impl.advance w s = ok (concProgress (Native.advance (absWait w) (absSignal s))) := by
@@ -115,7 +118,6 @@ theorem key_generation_refines (k : lease.StorageKey) :
 theorem key_backing_refines (k : lease.StorageKey) :
     ∃ r, lease.StorageKey.impl.backing k = ok r ∧ r.val = (absKey k).backing := ⟨_, rfl, rfl⟩
 
-
 /-- Spec helper: when `Native.preflight m a f = .ok br`, `precopy` and `postcopy` both succeeded. -/
 theorem preflight_ok_parts {m : Mode} {a : Agreement} {f : Frame} {br : Branch}
     (hp : Native.preflight m a f = .ok br) :
@@ -160,7 +162,6 @@ theorem assessWithAge_of_screened {m : Mode} {a : Agreement} {f : Frame} {w : Wa
         (fun _ => f.packet.present && f.packet.encoding == a.encoding) (fun _ => ()) = .checked () := by
       simp [Rpc.screen, hmem, hev, hpres, henc]
     simp only [assessWithAge, assess, screened]
-    generalize_proofs
     split
     · rename_i heq; rw [hq] at heq; cases heq
     · rename_i heq; rw [hq] at heq; cases heq
@@ -276,7 +277,7 @@ theorem lease_header_len_refines (n : lease.NativeLease) (l : Lease) (hl : Lease
 theorem forwards_cleanly_eq (addr align : U64) (mech : copy_plan.CopyMechanism) :
     lease.TransmitPath.impl.forwards_cleanly addr align mech =
       ok (raceFreeB mech && decide (addr.val > 0 ∧ align.val > 0 ∧ addr.val % align.val = 0)) := by
-  cases mech <;> simp [lease.TransmitPath.impl.forwards_cleanly, raceFreeB, divisible_eq, lift, bind_ok]
+  cases mech <;> simp [lease.TransmitPath.impl.forwards_cleanly, raceFreeB, divisible_eq]
 
 theorem forwarding_ok_refines (t : lease.TransmitPath) (l : layout.NativeLayout) (h : U32) (a : Agreement)
     (hl : LayoutOf l a) :
@@ -286,10 +287,12 @@ theorem forwarding_ok_refines (t : lease.TransmitPath) (l : layout.NativeLayout)
   | Owned => rfl
   | Forwarding addr align mech =>
     simp only [lease.TransmitPath.impl.forwarding_ok, forwards_cleanly_eq, bind_ok, forwardingOK, absTransport,
-      lift, layout.NativeLayout.impl.alignment, divisible_eq, cast_u64_u32, hl.2]
-    cases raceFreeB mech <;> simp
-    by_cases e1 : addr.val = 0 <;> by_cases e2 : align.val = 0 <;> by_cases e3 : addr.val % align.val = 0 <;>
-      by_cases e4 : h.val = 0 <;> simp [e1, e2, e3, e4, u32_eq_iff]
+      layout.NativeLayout.impl.alignment, u32_to_u64_eq, divisible_eq, from_u64_u32_val, hl.2]
+    cases raceFreeB mech
+    · simp
+    · simp only [Bool.true_and]
+      by_cases e1 : addr.val = 0 <;> by_cases e2 : align.val = 0 <;> by_cases e3 : addr.val % align.val = 0 <;>
+        by_cases e4 : h.val = 0 <;> simp [e1, e2, e3, e4, u32_eq_iff]
 
 /-- Transmit results agree: a phase for a phase, and a named refusal where the spec has no step. -/
 def TxResult : core.result.Result lease.TransmitState lease.TransmitError → Option Tx → Prop
@@ -381,6 +384,7 @@ theorem layoutPartition_branch (a : Agreement) (h : Nat) (br : Branch) (part : P
 
 theorem write_once_refines (s : lease.TransmitState) (w : layout.NativeWire) (frame : Slice U8)
     (t : Tx) (m : Mode) (a : Agreement) (hs : TxRel s t) (hw : WireOf w m a)
+    (hal : 0 < a.expected.alignment)
     (hpart : (layoutPartition a (header m)).isSome) :
     ∃ r, lease.TransmitState.impl.write_once s w frame = ok r ∧
       TxResult r (writeAdmitted t a (header m) (oct frame)) ∧
@@ -398,41 +402,114 @@ theorem write_once_refines (s : lease.TransmitState) (w : layout.NativeWire) (fr
     obtain ⟨e, he, ho⟩ := outer_extent w.route_profile w.agreed_layout
     have hx : extent a (headerOf w.route_profile) = e.outer_bytes.val := by
       rw [extent_of_layout hl, ho]
+    have hge_hdr : headerOf w.route_profile ≤ e.outer_bytes.val := by
+      have := roundUp_ge w.agreed_layout.alignment_bytes.val (headerOf w.route_profile)
+        (by rw [← hl.2]; exact hal)
+      omega
     rw [hh] at hpart ⊢
     have hfw := forwarding_ok_refines p w.agreed_layout (hdrU w.route_profile) a hl
-    have hlen : (UScalar.cast UScalarTy.U64 (Slice.len frame)).val = (oct frame).length := by
-      rw [cast_u64_len, oct_length]
-    obtain ⟨r4, h4, v4⟩ := read_field_spec frame 4#usize 4#usize (by simp)
-    simp at v4
+    rw [hdrU_val] at hfw
+    have hlen : (UScalar.cast UScalarTy.U64 (Slice.len frame)).val = frame.length := by
+      rw [cast_u64_len]
     unfold lease.TransmitState.impl.write_once writeAdmitted
     simp only [layout.NativeWire.impl.layout, layout.NativeWire.impl.profile, header_len_eq, bind_ok, hfw,
-      write_branch_eq, lift, he, layout.LayoutExtent.impl.outer_len, hdrU_val, guard,
-      response_method_ok_eq, h4, hx]
-    rw [hdrU_val] at hfw
+      write_branch_eq, he, layout.LayoutExtent.impl.outer_len, guard, hx]
     cases hF : forwardingOK a (headerOf w.route_profile) (absTransport p)
     · simp [TxResult]
     · simp only [↓reduceIte]
-      cases hB : writeBranch (headerOf w.route_profile) (oct frame)
-      · -- Value branch: the prepared partition exists and the lengths decide.
-        obtain ⟨part, hpt⟩ := Option.isSome_iff_exists.mp hpart
-        have hpb := layoutPartition_branch a _ .value part hpt
-        simp only [concBranch, profile.NativeProfile.impl.write_extent, header_len_eq, he, bind_ok,
-          layout.LayoutExtent.impl.outer_len, hpt, Option.bind_some, writeExtent, hx]
-        by_cases c1 : cap.val = e.outer_bytes.val <;> by_cases c2 : frame.val.length = e.outer_bytes.val <;>
-          simp [c1, c2, u64_eq_iff, hlen, TxResult, TxRel, hpb, absBranch]
-      · -- Header-only branch: `writeBranch` selects it only on a route with `H = 48`.
-        have c0 : headerOf w.route_profile = 48 := by
-          unfold writeBranch at hB
-          split at hB
-          · rename_i h; exact h.1
-          · cases hB
-        have c0' : hdrU w.route_profile = 48#u32 := UScalar.eq_of_val_eq (by rw [hdrU_val, c0]; rfl)
-        simp only [concBranch, profile.NativeProfile.impl.write_extent, header_len_eq, bind_ok,
-          writeExtent, layoutPartition, c0, c0', ↓reduceIte, Option.bind_some]
-        by_cases c1 : cap.val = e.outer_bytes.val <;> by_cases c2 : frame.val.length = 48 <;>
-          by_cases c3 : methodOK .response (oct frame) = true <;> by_cases c4 : E2E.field (oct frame) 4 4 = 48 <;>
-          by_cases c5 : e.outer_bytes.val < 48 <;> by_cases c6 : 48 ≤ e.outer_bytes.val <;>
-          simp [c1, c2, c3, c4, c5, c6, u64_eq_iff, u128_eq_iff, hlen, v4, TxResult, TxRel, absBranch, hx] <;> omega
+      by_cases hcap : cap.val = e.outer_bytes.val
+      · have hcap_eq : (cap != e.outer_bytes) = false := by
+          simp [u64_eq_iff, hcap]
+        simp only [hcap_eq, Bool.false_eq_true, ↓reduceIte]
+        by_cases hshort : frame.length < headerOf w.route_profile
+        · simp only [hshort, ↓reduceIte]
+          refine ⟨.Err .Length, rfl, ?_, by simp⟩
+          cases hB : writeBranch (headerOf w.route_profile) (oct frame)
+          · obtain ⟨part, hpt⟩ := Option.isSome_iff_exists.mp hpart
+            simp only [hpt, writeExtent, hx, oct_length]
+            have hne : ¬ frame.length = e.outer_bytes.val := by omega
+            simp [hne, TxResult]
+          · have c0 : headerOf w.route_profile = 48 := by
+              unfold writeBranch at hB; split at hB
+              · rename_i h; exact h.1
+              · cases hB
+            simp only [writeExtent, layoutPartition, c0, ↓reduceIte, oct_length]
+            have hne : ¬ frame.length = 48 := by omega
+            simp [hne, TxResult]
+        · simp only [hshort, ↓reduceIte]
+          cases hB : writeBranch (headerOf w.route_profile) (oct frame)
+          · obtain ⟨part, hpt⟩ := Option.isSome_iff_exists.mp hpart
+            have hpb := layoutPartition_branch a _ .value part hpt
+            simp only [concBranch, profile.NativeProfile.impl.write_extent, header_len_eq, he, bind_ok,
+              layout.LayoutExtent.impl.outer_len, usize_to_u64_eq, hpt, writeExtent,
+              hx, oct_length]
+            by_cases c2 : frame.length = e.outer_bytes.val
+            · have hne_f : (UScalar.cast UScalarTy.U64 (Slice.len frame) != e.outer_bytes) = false := by
+                simp [u64_eq_iff, hlen, c2]
+              have hgt_f : ¬ UScalar.cast UScalarTy.U64 (Slice.len frame) > cap := by
+                intro hgt; change (UScalar.cast UScalarTy.U64 (Slice.len frame)).val > cap.val at hgt
+                rw [hlen] at hgt; omega
+              obtain ⟨rf4, hrf4, _⟩ := read_field_spec frame 4#usize 4#usize (by scalar_tac)
+              simp only [hne_f, Bool.false_eq_true, ↓reduceIte, hgt_f, hrf4, bind_ok]
+              cases rf4 <;> (
+                simp only [bind_ok]
+                refine ⟨_, rfl, ?_, by simp⟩
+                simp only [hcap, c2, le_refl, and_self, ↓reduceIte, reduceCtorEq, false_implies,
+                  TxResult, TxRel]
+                exact ⟨oct frame, part, rfl, by rw [oct_length, hlen], hpb⟩)
+            · have hne_t : (UScalar.cast UScalarTy.U64 (Slice.len frame) != e.outer_bytes) = true := by
+                simp [hlen, c2]
+              simp only [hne_t, ↓reduceIte]
+              exact ⟨.Err .Length, rfl, by simp [c2, TxResult], by simp⟩
+          · have c0 : headerOf w.route_profile = 48 := by
+              unfold writeBranch at hB; split at hB
+              · rename_i h; exact h.1
+              · cases hB
+            have h48 : 48 ≤ frame.length := by omega
+            have h48_u : (core.convert.num.FromU64U32.from (hdrU w.route_profile)).val = 48 := by
+              rw [from_u64_u32_val, hdrU_val, c0]
+            have h48_128 : (48#u128).val = 48 := rfl
+            obtain ⟨r4, h4, v4⟩ := read_field_some_of_le frame 4#usize 4#usize (by scalar_tac) (by scalar_tac)
+            simp at v4
+            simp only [concBranch, profile.NativeProfile.impl.write_extent, header_len_eq, u32_to_u64_eq,
+              bind_ok, usize_to_u64_eq, h4, response_method_ok_eq, h48, decide_true, Bool.true_and,
+              writeExtent, layoutPartition, c0, ↓reduceIte, oct_length]
+            by_cases c2 : frame.length = 48
+            · have hne_f : (UScalar.cast UScalarTy.U64 (Slice.len frame) !=
+                  core.convert.num.FromU64U32.from (hdrU w.route_profile)) = false := by
+                simp [u64_eq_iff, hlen, h48_u, c2]
+              have hgt_f : ¬ UScalar.cast UScalarTy.U64 (Slice.len frame) > cap := by
+                intro hgt; change (UScalar.cast UScalarTy.U64 (Slice.len frame)).val > cap.val at hgt
+                rw [hlen] at hgt; omega
+              simp only [hne_f, Bool.false_eq_true, ↓reduceIte, hgt_f]
+              by_cases c3 : methodOK .response (oct frame) = true <;>
+                by_cases c4 : E2E.field (oct frame) 4 4 = 48
+              · simp only [c3, u128_eq_iff, v4, h48_128, c4, ↓reduceIte]
+                have he48 : 48 ≤ e.outer_bytes.val := by omega
+                refine ⟨_, rfl, ?_, by simp⟩
+                simp only [hcap, c2, he48, and_self, ↓reduceIte, TxResult, TxRel]
+                exact ⟨oct frame, ⟨.headerOnly, List.range 48, [], []⟩, rfl, by rw [oct_length, hlen], rfl⟩
+              · simp only [c3, u128_eq_iff, v4, h48_128, c4, decide_false, Bool.false_eq_true, ↓reduceIte]
+                exact ⟨.Err .ResponseHeader, rfl, by simp [TxResult], by simp⟩
+              · simp only [c3, Bool.false_eq_true, ↓reduceIte]
+                exact ⟨.Err .ResponseHeader, rfl, by simp [TxResult], by simp⟩
+              · simp only [c3, Bool.false_eq_true, ↓reduceIte]
+                exact ⟨.Err .ResponseHeader, rfl, by simp [TxResult], by simp⟩
+            · have hne_t : (UScalar.cast UScalarTy.U64 (Slice.len frame) !=
+                  core.convert.num.FromU64U32.from (hdrU w.route_profile)) = true := by
+                simp [hlen, h48_u, c2]
+              simp only [hne_t, ↓reduceIte]
+              exact ⟨.Err .Length, rfl, by simp [c2, TxResult], by simp⟩
+      · have hcap_ne : (cap != e.outer_bytes) = true := by simp [hcap]
+        simp only [hcap_ne, ↓reduceIte]
+        refine ⟨.Err .Capacity, rfl, ?_, by simp⟩
+        cases hB : writeBranch (headerOf w.route_profile) (oct frame)
+        · cases hpt : layoutPartition a (headerOf w.route_profile) .value
+          · simp [TxResult]
+          · simp [hcap, TxResult]
+        · cases hpt : layoutPartition a (headerOf w.route_profile) .headerOnly
+          · simp [TxResult]
+          · simp [hcap, TxResult]
 
 /-! ## Private header staging -/
 
@@ -449,7 +526,7 @@ theorem stage_refines (src : Slice U8) :
         (Array.to_slice (Array.repeat 48#usize 0#u8)) src = ok src := by
       simp only [core.slice.Slice.copy_from_slice]
       have : Slice.len (Array.to_slice (Array.repeat 48#usize 0#u8)) = Slice.len src := by
-        apply UScalar.eq_of_val_eq; simp [Slice.len_val, Array.to_slice, h]
+        apply UScalar.eq_of_val_eq; simp [Array.to_slice, h]
       simp [this]
     have hr : lease.StagingBuffer.impl.stage src =
         ok (some ⟨Array.from_slice (Array.repeat 48#usize 0#u8) src⟩) := by
@@ -473,8 +550,12 @@ theorem image_refines (b : lease.StagingBuffer) :
 theorem select_branch_refines (b : lease.StagingBuffer) :
     ∃ br, lease.StagingBuffer.impl.select_branch b = ok br ∧
       absBranch br = Native.AdmittedExtent.branch .tie (octA b.header_image) := by
-  refine ⟨_, ?_, absBranch_conc _⟩
-  simp only [lease.StagingBuffer.impl.select_branch, lift, bind_ok, branch_eq, absAdmitted, oct_to_slice]
+  unfold lease.StagingBuffer.impl.select_branch
+  have hlen : (Array.to_slice b.header_image).length = 48 := by
+    simp [Slice.length, Array.to_slice]
+  have hnlt : ¬ (Array.to_slice b.header_image).length < 48 := by omega
+  simp only [lift, bind_ok, branch_eq, hnlt, ↓reduceIte, oct_to_slice]
+  exact ⟨_, rfl, absBranch_conc _⟩
 
 /-! ## Derived `PartialEq` -/
 

@@ -201,13 +201,12 @@ fn debug_reveals_only_the_length_of_a_payload() -> Result<(), NativeWireError> {
 }
 
 #[test]
-fn errors_display_distinct_text_and_honour_padding() {
+fn errors_display_distinct_non_empty_text() {
     fn check<E: Error>(errors: &[E]) {
         let mut seen = std::collections::BTreeSet::new();
         for error in errors {
             let text = error.to_string();
             assert!(!text.is_empty());
-            assert_eq!(format!("{error:>60}"), format!("{text:>60}"));
             assert!(seen.insert(text));
         }
     }

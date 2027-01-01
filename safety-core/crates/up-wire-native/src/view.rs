@@ -114,12 +114,14 @@ pub struct ArrivalFrame {
 }
 
 impl ArrivalFrame {
-    /// Legal outer-extent access: a present payload at a non-null address inside the available
-    /// and initialized octets (`Native.storageOK`). Alignment is not checked here.
+    /// Legal outer-extent access: a present payload at a non-null, non-wrapping address range
+    /// inside the available and initialized octets (`Native.storageOK` and
+    /// `Profile.Wires.Native.legalAccessOK` address-range bound). Alignment is not checked here.
     #[must_use]
     pub const fn storage_ok(&self) -> bool {
         matches!(self.presence, PayloadPresence::Present)
             && self.base != 0
+            && self.base.checked_add(self.capacity).is_some()
             && self.payload_len <= self.capacity
             && self.payload_len <= self.initialized
     }

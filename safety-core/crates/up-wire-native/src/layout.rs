@@ -45,8 +45,9 @@ impl ExtentCeiling {
         if max_octets > 0xffff_ffff {
             Err(NativeWireError::Extent)
         } else {
+            let [b0, b1, b2, b3, ..] = max_octets.to_le_bytes();
             Ok(ExtentCeiling {
-                max_octets: max_octets as u32,
+                max_octets: u32::from_le_bytes([b0, b1, b2, b3]),
             })
         }
     }
@@ -146,7 +147,7 @@ pub enum NativeWireError {
 impl core::fmt::Display for NativeWireError {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.pad(match self {
+        f.write_str(match self {
             NativeWireError::Header => "wire header family is not supported",
             NativeWireError::Layout => "built layout does not match the agreement",
             NativeWireError::Identifier => "encoding identifier is not available for this route",
@@ -183,26 +184,47 @@ pub struct LayoutExtent {
     outer_bytes: u64,
 }
 
+/// Widens a `usize` to `u64`. Exact because `lib.rs` permits only 32-bit and 64-bit targets.
+#[must_use]
+pub(crate) const fn usize_to_u64(value: usize) -> u64 {
+    value as u64
+}
+
+/// Lossless widening from `u32` to `u64` usable in `const fn` without raw casts.
+#[must_use]
+pub(crate) const fn u32_to_u64(value: u32) -> u64 {
+    let [b0, b1, b2, b3] = value.to_le_bytes();
+    u64::from_le_bytes([b0, b1, b2, b3, 0, 0, 0, 0])
+}
+
+/// True iff `value` is a nonzero power of two (`0 < value && (value & (value - 1)) == 0`).
+#[must_use]
+pub(crate) const fn is_power_of_two_u32(value: u32) -> bool {
+    value != 0 && (value & value.wrapping_sub(1)) == 0
+}
+
 /// `Some(value % divisor)`, or `None` when `divisor` is zero, computed without a division
 /// instruction or a soft-division runtime helper: restoring shift-subtract long division over
-/// the 64 bits of `value`, most significant bit first. The partial remainder stays below
-/// `2 * divisor`, so it is held in a `u128`.
+/// the 64 bits of `value`, most significant bit first, in pure `u64` arithmetic with an explicit
+/// carry bit when `rest >= 2^63`.
 pub(crate) const fn checked_rem(value: u64, divisor: u64) -> Option<u64> {
     if divisor == 0 {
         return None;
     }
-    let modulus = divisor as u128;
-    let mut rest: u128 = 0;
+    let mut rest: u64 = 0;
     let mut bit: u32 = 64;
     while bit > 0 {
         bit = bit.saturating_sub(1);
+        let carry = rest >= 0x8000_0000_0000_0000;
         let digit = (value >> bit) & 1;
-        rest = rest.wrapping_mul(2).wrapping_add(digit as u128);
-        if rest >= modulus {
-            rest = rest.wrapping_sub(modulus);
+        let shifted = rest.wrapping_mul(2).wrapping_add(digit);
+        if carry || shifted >= divisor {
+            rest = shifted.wrapping_sub(divisor);
+        } else {
+            rest = shifted;
         }
     }
-    Some(rest as u64)
+    Some(rest)
 }
 
 /// True iff `value` is divisible by `divisor` with natural-number semantics (`x % 0 = x`).
@@ -213,27 +235,15 @@ pub(crate) const fn divisible(value: u64, divisor: u64) -> bool {
     }
 }
 
-/// True iff `first + second` is divisible by `divisor` with natural-number semantics, computed
-/// on residues so that the sum never overflows (`(a + b) % d = (a % d + b % d) % d`).
-pub(crate) const fn sum_divisible(first: u64, second: u64, divisor: u32) -> bool {
-    let modulus = divisor as u64;
-    match checked_rem(first, modulus) {
-        Some(head) => match checked_rem(second, modulus) {
-            Some(tail) => divisible(head.saturating_add(tail), modulus),
-            None => false,
-        },
-        None => first == 0 && second == 0,
-    }
-}
-
 impl NativeLayout {
     /// Construct an agreed layout of `size` octets aligned to `alignment` octets.
     ///
     /// # Errors
     ///
-    /// Returns [`NativeWireError::Layout`] when `alignment` is zero, as setup refuses it.
+    /// Returns [`NativeWireError::Layout`] when `alignment` is not a power of two (including 0),
+    /// matching `Identity.structured` in `UPProtocol.Spec.Wires.Native`.
     pub const fn new(size: u32, alignment: u32) -> Result<NativeLayout, NativeWireError> {
-        if alignment == 0 {
+        if !is_power_of_two_u32(alignment) {
             Err(NativeWireError::Layout)
         } else {
             Ok(NativeLayout {
@@ -259,8 +269,8 @@ impl NativeLayout {
     /// (`Native.offset`).
     #[must_use]
     pub const fn value_offset(&self, header_len: u32) -> u64 {
-        let header = header_len as u64;
-        let align = self.alignment_bytes as u64;
+        let header = u32_to_u64(header_len);
+        let align = u32_to_u64(self.alignment_bytes);
         match checked_rem(header, align) {
             None => 0,
             Some(0) => header,
@@ -275,7 +285,7 @@ impl NativeLayout {
         let offset = self.value_offset(header_len);
         LayoutExtent {
             offset_bytes: offset,
-            outer_bytes: offset.saturating_add(self.size_bytes as u64),
+            outer_bytes: offset.saturating_add(u32_to_u64(self.size_bytes)),
         }
     }
 
@@ -283,12 +293,12 @@ impl NativeLayout {
     /// maximally merged (`Native.ordered size 0`).
     #[must_use]
     pub fn spans_ordered(&self, spans: &[FieldSpan]) -> bool {
-        let limit = self.size_bytes as u64;
+        let limit = u64::from(self.size_bytes);
         let mut next: u64 = 0;
         let mut idx: usize = 0;
         while let Some(span) = spans.get(idx) {
-            let start = span.offset as u64;
-            let stop = start.saturating_add(span.size as u64);
+            let start = u64::from(span.offset);
+            let stop = start.saturating_add(u64::from(span.size));
             if !(next <= start && 0 < span.size && stop <= limit) {
                 return false;
             }
@@ -315,7 +325,7 @@ impl LayoutExtent {
     /// True iff `E` exceeds the deployment's protected native ceiling.
     #[must_use]
     pub const fn exceeds_ceiling(&self, ceiling: ExtentCeiling) -> bool {
-        self.outer_bytes > ceiling.max_octets as u64
+        self.outer_bytes > u32_to_u64(ceiling.max_octets)
     }
 }
 
@@ -479,7 +489,7 @@ impl NativeWire {
     pub fn setup(request: &WireSetup) -> Result<NativeWire, NativeWireError> {
         let header = request.route.header_len();
         let extent = request.value_layout.value.extent(header);
-        if !NativeProfile::is_supported_header(header as u64) {
+        if !NativeProfile::is_supported_header(u64::from(header)) {
             return Err(NativeWireError::Header);
         }
         if !matches!(request.value_layout.agreement, LayoutAgreement::Matching)
@@ -504,7 +514,9 @@ impl NativeWire {
         ) {
             return Err(NativeWireError::Path);
         }
-        if matches!(request.value_layout.declaration, DeclarationCheck::Rejected) {
+        if matches!(request.value_layout.declaration, DeclarationCheck::Rejected)
+            || !is_power_of_two_u32(request.value_layout.value.alignment())
+        {
             return Err(NativeWireError::Layout);
         }
         if header != 0 && !matches!(request.value_layout.release, ReleaseCheck::Complete) {
@@ -568,7 +580,8 @@ impl NativeWire {
     }
 
     /// Identity rule of a Value on acquired metadata alone: matching writer evidence, then
-    /// outer `A`-alignment of the judged storage (`Native.valueIdentity`).
+    /// overflow-free inner address computation and outer `A`-alignment of the judged storage
+    /// (`Native.valueIdentity` and `Profile.Wires.Native.judge` checked inner address).
     ///
     /// # Errors
     ///
@@ -585,7 +598,11 @@ impl NativeWire {
         let offset = self
             .agreed_layout
             .value_offset(self.route_profile.header_len());
-        if sum_divisible(address, offset, self.agreed_layout.alignment()) {
+        let inner = match address.checked_add(offset) {
+            Some(inner) => inner,
+            None => return Err(NativeWireError::Storage),
+        };
+        if divisible(inner, u64::from(self.agreed_layout.alignment())) {
             Ok(())
         } else {
             Err(NativeWireError::Storage)
@@ -650,9 +667,10 @@ impl NativeWire {
                     if ttl > 0 {
                         let aged = match check.response_created {
                             None => true,
-                            Some(created) => {
-                                (created as u128).wrapping_add(ttl as u128) < (now as u128)
-                            }
+                            Some(created) => match created.checked_add(ttl) {
+                                Some(expires_at) => expires_at < now,
+                                None => false,
+                            },
                         };
                         if aged {
                             return Err(BorrowError::ResponseAge);

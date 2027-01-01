@@ -7,7 +7,7 @@
 //! image arrives separately, so [`PendingArrival::postcopy`] first requires its length to be
 //! exactly the admitted `P`.
 
-use crate::layout::{NativeLayout, NativeWire, NativeWireError};
+use crate::layout::{usize_to_u64, NativeLayout, NativeWire, NativeWireError};
 use crate::lease::{StorageKey, WaitPolicy};
 use crate::profile::{AccessBranch, AdmittedExtent, NativeProfile};
 use crate::view::ArrivalFrame;
@@ -181,11 +181,14 @@ impl PendingArrival<'_> {
         self,
         image: &'i [u8],
     ) -> Result<AdmittedArrival<'i>, (Self, NativeWireError)> {
-        if image.len() as u64 != self.frame.payload_len {
+        if usize_to_u64(image.len()) != self.frame.payload_len {
             return Err((self, NativeWireError::Length));
         }
         let extent = self.extent;
-        let branch = extent.branch(image);
+        let branch = match extent.branch(image) {
+            Ok(branch) => branch,
+            Err(why) => return Err((self, why)),
+        };
         if matches!(extent, AdmittedExtent::EqualExtent) && matches!(branch, AccessBranch::Value) {
             if let Err(why) = self.wire.value_identity(self.frame) {
                 return Err((self, why));

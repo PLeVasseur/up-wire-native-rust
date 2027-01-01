@@ -320,7 +320,7 @@ fn response_branches_and_staging() -> TestResult {
     set(&mut header, 31, 3);
     assert_eq!(
         AdmittedExtent::EqualExtent.branch(&header),
-        AccessBranch::HeaderOnly
+        Ok(AccessBranch::HeaderOnly)
     );
     let staged = StagingBuffer::stage(&header).ok_or("staging or lease refused")?;
     assert_eq!(staged.select_branch(), AccessBranch::HeaderOnly);
@@ -865,5 +865,177 @@ fn private_copy_retry_and_replacement() -> TestResult {
             Err(BorrowError::ProtectedProfile)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn truncated_slices_rejected_by_branch_and_write_branch() {
+    for short in [
+        &[][..],
+        &[0u8; 1][..],
+        &[0u8; 29][..],
+        &[0u8; 31][..],
+        &[0u8; 32][..],
+        &[0u8; 47][..],
+    ] {
+        assert_eq!(
+            AdmittedExtent::EqualExtent.branch(short),
+            Err(NativeWireError::Length)
+        );
+        assert_eq!(
+            AdmittedExtent::HeaderOnly.branch(short),
+            Err(NativeWireError::Length)
+        );
+        assert_eq!(
+            NativeProfile::Request.write_branch(short),
+            Err(NativeWireError::Length)
+        );
+        assert_eq!(
+            NativeProfile::Response.write_branch(short),
+            Err(NativeWireError::Length)
+        );
+    }
+    // Topic frames require at least a 32-octet header; shorter slices fail closed.
+    assert_eq!(
+        NativeProfile::Topic.write_branch(&[]),
+        Err(NativeWireError::Length)
+    );
+    assert_eq!(
+        NativeProfile::Topic.write_branch(&[0u8; 31]),
+        Err(NativeWireError::Length)
+    );
+    assert_eq!(
+        NativeProfile::Topic.write_branch(&[0u8; 32]),
+        Ok(AccessBranch::Value)
+    );
+    // Plain has header length 0, so a 0-octet empty value is admitted.
+    assert_eq!(
+        NativeProfile::Plain.write_branch(&[]),
+        Ok(AccessBranch::Value)
+    );
+    assert_eq!(AdmittedExtent::Value.branch(&[]), Ok(AccessBranch::Value));
+    // Complete 48-octet response headers classify cleanly.
+    let zero_hdr = [0u8; 48];
+    assert_eq!(
+        AdmittedExtent::EqualExtent.branch(&zero_hdr),
+        Ok(AccessBranch::Value)
+    );
+    assert_eq!(
+        AdmittedExtent::HeaderOnly.branch(&zero_hdr),
+        Ok(AccessBranch::HeaderOnly)
+    );
+    assert_eq!(
+        NativeProfile::Response.write_branch(&zero_hdr),
+        Ok(AccessBranch::Value)
+    );
+    let mut err_hdr = [0u8; 48];
+    set(&mut err_hdr, 28, 3);
+    set(&mut err_hdr, 29, 1);
+    assert_eq!(
+        NativeProfile::Response.write_branch(&err_hdr),
+        Ok(AccessBranch::HeaderOnly)
+    );
+}
+
+#[test]
+fn wrapping_address_ranges_and_non_power_of_two_alignments_rejected() -> TestResult {
+    // Non-power-of-two alignments fail closed in NativeLayout::new.
+    for bad_align in [0u32, 3, 5, 6, 7, 9, 12, 15, 24, 48, u32::MAX] {
+        assert_eq!(
+            NativeLayout::new(16, bad_align),
+            Err(NativeWireError::Layout)
+        );
+    }
+    for good_align in [1u32, 2, 4, 8, 16, 64, 4096, 1 << 31] {
+        assert!(NativeLayout::new(16, good_align).is_ok());
+    }
+
+    // ArrivalFrame::storage_ok rejects wrapping base + capacity.
+    let mut wrap_frame = frame(8, u64::MAX - 7);
+    wrap_frame.capacity = 8;
+    wrap_frame.initialized = 8;
+    assert!(!wrap_frame.storage_ok());
+
+    let mut exact_max_frame = frame(7, u64::MAX - 7);
+    exact_max_frame.capacity = 7;
+    exact_max_frame.initialized = 7;
+    assert!(exact_max_frame.storage_ok());
+
+    let mut wrap_max_cap = frame(8, 1);
+    wrap_max_cap.capacity = u64::MAX;
+    wrap_max_cap.initialized = 8;
+    assert!(!wrap_max_cap.storage_ok());
+
+    // Direct precopy rejects wrapping arrival frames with Storage.
+    let wire = NativeWire::setup(&setup(NativeProfile::Plain, 8, 8)?)?;
+    assert_eq!(wire.precopy(&wrap_frame), Err(NativeWireError::Storage));
+
+    // NativeWire::value_identity rejects wrapping address + offset with Storage.
+    let topic_wire = NativeWire::setup(&setup(NativeProfile::Topic, 8, 8)?)?;
+    let mut wrap_inner = frame(40, u64::MAX - 15);
+    wrap_inner.capacity = 8;
+    wrap_inner.initialized = 8;
+    assert_eq!(
+        topic_wire.value_identity(&wrap_inner),
+        Err(NativeWireError::Storage)
+    );
+
+    // CopyPreparation::is_eligible and permits reject wrapping destination or source ranges.
+    let layout = NativeLayout::new(8, 8)?;
+    let wrap_copy = CopyPreparation {
+        destination: u64::MAX - 7,
+        capacity: 64,
+        reservation: StorageReservation::Reserved,
+        mechanism: CopyMechanism::RaceFree,
+    };
+    assert!(!wrap_copy.is_eligible(&layout, 0, None));
+    assert!(!wrap_copy.permits(&layout, &frame(8, 4096), None));
+
+    let valid_copy = CopyPreparation {
+        destination: 4096,
+        capacity: 64,
+        reservation: StorageReservation::Reserved,
+        mechanism: CopyMechanism::RaceFree,
+    };
+    assert!(valid_copy.is_eligible(&layout, 0, None));
+    assert!(!valid_copy.permits(&layout, &wrap_frame, None));
+    Ok(())
+}
+
+#[test]
+fn response_wall_clock_enforced_by_screen_while_event_ok_checks_operation_bound() -> TestResult {
+    // Per UPProtocol.Spec.Wires.Lease.eventOK, Response event_ok checks the monotonic operation
+    // bound and presence of a TTL bound; the live call wall-clock deadline is checked in
+    // NativeWire::screen (Rpc.timeVerdict).
+    let wire = NativeWire::setup(&setup(NativeProfile::Response, 8, 8)?)?;
+    let arrival = frame(56, 4096);
+    let expired_ttl_field_but_within_call = ScreenCheck {
+        wait: WaitPolicy::Bounded {
+            operation: DeadlineBound {
+                limit: 100,
+                observed: Some(50),
+            },
+            ttl: Some(DeadlineBound {
+                limit: 10,
+                observed: Some(50),
+            }),
+        },
+        sender: SenderMembership::Declared,
+        call_tie: CallTieCheck::Matched,
+        call_deadline: 100,
+        response_created: None,
+        response_ttl: None,
+    };
+    assert!(NativeProfile::Response.event_ok(&expired_ttl_field_but_within_call.wait));
+    assert!(wire
+        .screen(&arrival, &expired_ttl_field_but_within_call)
+        .is_ok());
+    // When now exceeds call_deadline, screen rejects with Deadline.
+    let mut past_call = expired_ttl_field_but_within_call;
+    past_call.call_deadline = 49;
+    assert_eq!(
+        wire.screen(&arrival, &past_call),
+        Err(BorrowError::Deadline)
+    );
     Ok(())
 }

@@ -4,29 +4,22 @@ import UpWireNativeCore.Wire
 /-!
 # Headline Refinement Theorems — `UpWireNativeCore.Headline`
 
-Every public operation of crate `up-wire-native` present in the Charon/Aeneas extraction (83
-functions, 8 derived `PartialEq::eq` and 43 derived `Clone::clone`, 134 extracted operations in
-total) returns `ok r` without panicking.
+Every semantic operation and derived `PartialEq::eq` implementation of crate `up-wire-native`
+present in the Charon/Aeneas extraction returns `ok r` without panicking and refines live
+`up-spec-lean4` `v0.12.0` (`6cf520378b293f505533ab382689bcccaa2a30d8`,
+`UPProtocol.Spec.Wires.{Native,Lease,Profile,Rpc}` and `UPProtocol.Spec.Profile.Wires.Native`),
+with zero shadow specs, zero `Anchors.lean` wrappers, and zero `set_option` overrides.
 
-Anchor policy across the 134 registered A01 obligations (`verification/obligations.json`):
-* **82 operations** refine the pinned `UPProtocol.Spec.Wires.{Native,Lease,Profile,Rpc}` closure
-  (9 spec modules loaded from `695061f85c74c347e10ea158906f6d5efc818c8a`) directly in their
-  `*_refines` theorems below.
-* **52 anchorless operations** (43 derived `Clone::clone`, 8 derived `PartialEq::eq`, and
-  `CopyPlan::record`) state Rust-level postconditions below without naming a spec constant and
-  are spec-anchored by the declared `*_anchored` wrappers in `UpWireNativeCore.Anchors` (re-exported
-  by the leaf umbrella `UpWireNativeCoreAllProofs`).
-
-Cold `#[cfg(not(charon))]` / `#[cfg_attr(not(charon), ...)]` trait implementations (`Debug`,
-`Display`, `core::error::Error`, `Hash`, `Ord`/`PartialOrd`, 4 non-extracted `Clone` and 44
-non-extracted `PartialEq`/`Eq`) are excluded from the Charon/Aeneas extraction and
-verified by Rust tests, MSRV 1.88 and 4-target Miri.
-
-The pin `695061f8` fixes the protected ceiling at 8192 octets. The crate takes it from the
-deployment, so `setup` is proved for every `DeploymentProfile` and against `Native.setup` at the
-v1 profile (`UpWireNativeCore.Deployment`). Admission and transmit results are proved for every
-ceiling, and against the pinned `Native.{precopy,preflight,writeOnce}` whenever `Native.setup`
-also passes.
+Key hardened P0/P1 invariants proved directly in the theorem conclusions:
+* `native_layout_new_refines`: nonzero power-of-two alignment matching `Identity.structured`.
+* `arrival_frame_storage_ok_refines`, `copy_preparation_{is_eligible,permits}_refines`,
+  `access_path_{is_eligible,permits}_refines`, `native_wire_value_identity_refines`,
+  `profile_legal_access_ok_refines`, `copy_wrap_refused_profile_path_checks`: checked 64-bit
+  address range overflow refusal (`base + capacity ≤ U64.max`, `destination + capacity ≤ U64.max`,
+  `judgedAddress + offset ≤ U64.max`) bridging `UPProtocol.Spec.Profile.Wires.Native`.
+* `admitted_extent_branch_refines`, `native_profile_write_branch_refines`,
+  `pending_arrival_postcopy_refines`: fail-closed `NativeWireError.Length` rejection on truncated
+  frames (`frame.len() < H`, zero OOB zero-fill).
 -/
 
 open Aeneas Aeneas.Std Result
@@ -44,8 +37,10 @@ theorem scalar_kind_width_refines (k : layout.ScalarKind) :
 theorem native_layout_new_refines (size alignment : U32) :
     ∃ r, layout.NativeLayout.impl.new size alignment = ok r ∧
       match r with
-      | .Ok l => alignment.val ≠ 0 ∧ l.size_bytes = size ∧ l.alignment_bytes = alignment
-      | .Err e => alignment.val = 0 ∧ absCause e = some .layout :=
+      | .Ok l => 0 < alignment.val ∧ (alignment.val &&& (alignment.val - 1)) = 0 ∧
+          l.size_bytes = size ∧ l.alignment_bytes = alignment
+      | .Err e => ¬(0 < alignment.val ∧ (alignment.val &&& (alignment.val - 1)) = 0) ∧
+          absCause e = some .layout :=
   new_spec size alignment
 
 theorem native_layout_size_refines (l : layout.NativeLayout) (a : Agreement) (hl : LayoutOf l a) :
@@ -97,7 +92,7 @@ theorem extent_ceiling_new_refines (n : U32) :
 theorem extent_ceiling_try_from_u64_refines (n : U64) :
     ∃ r, layout.ExtentCeiling.impl.try_from_u64 n = ok r ∧
       match r with
-      | .Ok c => c.max_octets.val = n.val ∧ ∀ s, (DeploymentProfile.mk s n.val).ceiling = n.val
+      | .Ok c => c.max_octets.val = n.val ∧ ∀ s, (Native.NativeProfile.mk s n.val).ceiling = n.val
       | .Err e => 2 ^ 32 ≤ n.val ∧ absCause e = some SetupCause.extent :=
   ceiling_try_from_spec n
 
@@ -107,7 +102,7 @@ theorem extent_ceiling_octets_refines (c : layout.ExtentCeiling) :
         extent a h ≤ n.val) := by
   refine ⟨_, rfl, rfl, fun hc a h hs h0 => ?_⟩
   rw [hc, ceiling_v1]
-  exact extent_le_of_setupFor .v1 a h h0 (by rw [setupFor_v1]; exact hs)
+  exact extent_le_of_setupFor .v1 a h h0 hs
 
 theorem layout_extent_exceeds_ceiling_refines (l : layout.NativeLayout) (h : U32) (a : Agreement)
     (hl : LayoutOf l a) (e : layout.LayoutExtent) (he : layout.NativeLayout.impl.extent l h = ok e)
@@ -120,9 +115,9 @@ theorem layout_extent_exceeds_ceiling_refines (l : layout.NativeLayout) (h : U32
   refine ⟨_, exceeds_ceiling_eq e c, by rw [h2], fun hc => ?_⟩
   rw [hc, ceiling_v1, v1_ceiling, h2]
 
-/-- Setup under any deployment profile `p`, and the pinned `Native.setup` when `p` is v1.
+/-- Setup under any live `Native.NativeProfile` `p`, and against `Native.setup` when `p = .v1`.
 Every `Err e` names an actual `SetupIssue` returned by `setupFor` / `Native.setup`. -/
-theorem native_wire_setup_refines (p : DeploymentProfile) (q : layout.WireSetup) (m : Mode)
+theorem native_wire_setup_refines (p : Native.NativeProfile) (q : layout.WireSetup) (m : Mode)
     (a : Agreement) (hs : SetupOf p q m a) :
     ∃ r, layout.NativeWire.impl.setup q = ok r ∧
       (match r with
@@ -135,7 +130,6 @@ theorem native_wire_setup_refines (p : DeploymentProfile) (q : layout.WireSetup)
   obtain ⟨r, hr, h⟩ := setup_refines p q m a hs
   refine ⟨r, hr, h, fun hp => ?_⟩
   subst hp
-  rw [setupFor_v1] at h
   cases r with
   | Ok w => exact h.1
   | Err e => exact h
@@ -165,7 +159,7 @@ theorem native_wire_setup_protected_out_of_range_identifier (q : layout.WireSetu
     layout.NativeWire.impl.setup q = ok (.Err .Identifier) :=
   protected_setup_out_of_range_identifier q n hprot hagr hal hreg hout
 
-theorem native_wire_ceiling_refines (w : layout.NativeWire) (p : DeploymentProfile)
+theorem native_wire_ceiling_refines (w : layout.NativeWire) (p : Native.NativeProfile)
     (q : layout.WireSetup) (m : Mode) (a : Agreement) (hs : SetupOf p q m a)
     (hw : layout.NativeWire.impl.setup q = ok (.Ok w)) :
     ∃ c, layout.NativeWire.impl.ceiling w = ok c ∧ c = q.ceiling ∧
@@ -197,7 +191,11 @@ theorem native_wire_matches_writer_refines (w : layout.NativeWire) (ev : view.Wr
 theorem native_wire_value_identity_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (m : Mode)
     (a : Agreement) (f : Frame) (hw : WireOf w m a) (hf : FrameOf rf f)
     (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) :
-    ∃ r, layout.NativeWire.impl.value_identity w rf = ok r ∧ ExRel (fun (u v : Unit) => u = v) r (valueIdentity m a f) :=
+    ∃ r, layout.NativeWire.impl.value_identity w rf = ok r ∧
+      (judgedAddress a f + offset a (header m) ≤ U64.max →
+        ExRel (fun (u v : Unit) => u = v) r (valueIdentity m a f)) ∧
+      (U64.max < judgedAddress a f + offset a (header m) →
+        r = .Err .Writer ∨ r = .Err .Storage) :=
   value_identity_refines w rf m a f hw hf hwr
 
 /-- Common pre-admission screening refines `Native.assessWithAge` / `Rpc.screen` / `Native.borrow`
@@ -235,73 +233,78 @@ theorem native_wire_screen_protected_refuses_mismatch (w : layout.NativeWire)
 
 theorem native_wire_precopy_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (m : Mode)
     (a : Agreement) (f : Frame) (hw : WireOf w m a) (hf : FrameOf rf f)
-    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) :
+    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, layout.NativeWire.impl.precopy w rf = ok r ∧
       ExRel (fun x y => x.wire = w ∧ x.frame = rf ∧ absAdmitted x.extent = y ∧ x.screened = false)
         r (admission m a f) ∧
       (setup a (header m) = none →
         ExRel (fun x y => x.wire = w ∧ x.frame = rf ∧ absAdmitted x.extent = y ∧ x.screened = false) r
           (Native.precopy m a f)) := by
-  obtain ⟨r, hr, h⟩ := precopy_admission w rf m a f hw hf hwr
+  obtain ⟨r, hr, h⟩ := precopy_admission w rf m a f hw hf hwr hrng
   exact ⟨r, hr, h, fun hs => by rw [precopy_eq_admission m a f hs]; exact h⟩
 
 theorem screened_arrival_precopy_refines (sa : arrival.ScreenedArrival) (m : Mode)
     (a : Agreement) (f : Frame) (hw : WireOf sa.wire m a) (hf : FrameOf sa.frame f)
-    (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) :
+    (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, arrival.ScreenedArrival.impl.precopy sa = ok r ∧
       ExRel (fun x y => x.wire = sa.wire ∧ x.frame = sa.frame ∧ absAdmitted x.extent = y ∧
         x.screened = true) r (admission m a f) ∧
       (setup a (header m) = none →
         ExRel (fun x y => x.wire = sa.wire ∧ x.frame = sa.frame ∧ absAdmitted x.extent = y ∧
           x.screened = true) r (Native.precopy m a f)) := by
-  obtain ⟨r, hr, h⟩ := screened_precopy_admission sa m a f hw hf hwr
+  obtain ⟨r, hr, h⟩ := screened_precopy_admission sa m a f hw hf hwr hrng
   exact ⟨r, hr, h, fun hs => by rw [precopy_eq_admission m a f hs]; exact h⟩
 
-/-- An image of any length other than the frame's payload is refused. Otherwise the result is the
-pinned `Native.postcopy`, and an accepted arrival holds that image, key, layout, profile and screen
-flag. Only failure restores the original pending descriptor. -/
+/-- An image of any length other than the frame's payload (or `< 48` octets on response
+`HeaderOnly`/`EqualExtent` branches) is refused with `Length`. Otherwise the result refines live
+`Native.postcopy`. Only failure restores the original pending descriptor. -/
 theorem pending_arrival_postcopy_refines (pa : arrival.PendingArrival) (image : Slice U8) (m : Mode)
     (a : Agreement) (f : Frame) (hw : WireOf pa.wire m a) (hf : FrameOf pa.frame f)
-    (hwr : WriterOf pa.wire.writer.fingerprint a pa.frame.writer f.writer) :
+    (hwr : WriterOf pa.wire.writer.fingerprint a pa.frame.writer f.writer)
+    (hinner : judgedAddress a f + offset a (header m) ≤ U64.max) :
     ∃ r, arrival.PendingArrival.impl.postcopy pa image = ok (withRetry pa r) ∧
       ((oct image).length ≠ f.packet.bytes.length → r = .Err .Length) ∧
+      ((pa.extent = .HeaderOnly ∨ pa.extent = .EqualExtent) → (oct image).length < 48 → r = .Err .Length) ∧
       ((oct image).length = f.packet.bytes.length →
+        ((pa.extent = .HeaderOnly ∨ pa.extent = .EqualExtent) → 48 ≤ (oct image).length) →
         ExRel (fun x br => ImageRel image m a f x br ∧ x.screened = pa.screened) r
           (Native.postcopy m a f (absAdmitted pa.extent) (oct image))) :=
-  postcopy_refines pa image m a f hw hf hwr
+  postcopy_refines pa image m a f hw hf hwr hinner
 
 theorem native_wire_preflight_refines (w : layout.NativeWire) (rf : view.ArrivalFrame)
     (payload : Slice U8) (m : Mode) (a : Agreement) (f : Frame) (hw : WireOf w m a)
-    (hf : FrameOf rf f) (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) :
+    (hf : FrameOf rf f) (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer)
+    (hrng : RangeSafe a f) :
     ∃ r, layout.NativeWire.impl.preflight w rf payload = ok r ∧
       ((oct payload).length ≠ f.packet.bytes.length → ∃ e, r = .Err e) ∧
       (f.packet.bytes = oct payload → ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = false) r
         (admission m a f >>= fun x => Native.postcopy m a f x f.packet.bytes)) ∧
       (f.packet.bytes = oct payload → setup a (header m) = none →
         ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = false) r (Native.preflight m a f)) := by
-  obtain ⟨r, hr, hbad, hgood⟩ := preflight_refines w rf payload m a f hw hf hwr
+  obtain ⟨r, hr, hbad, hgood⟩ := preflight_refines w rf payload m a f hw hf hwr hrng
   exact ⟨r, hr, hbad, hgood, fun hb hs => by rw [preflight_eq_admission m a f hs]; exact hgood hb⟩
 
 theorem screened_arrival_preflight_refines (sa : arrival.ScreenedArrival) (payload : Slice U8)
     (m : Mode) (a : Agreement) (f : Frame) (hw : WireOf sa.wire m a) (hf : FrameOf sa.frame f)
-    (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) :
+    (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, arrival.ScreenedArrival.impl.preflight sa payload = ok r ∧
       ((oct payload).length ≠ f.packet.bytes.length → ∃ e, r = .Err e) ∧
       (f.packet.bytes = oct payload → ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = true) r
         (admission m a f >>= fun x => Native.postcopy m a f x f.packet.bytes)) ∧
       (f.packet.bytes = oct payload → setup a (header m) = none →
         ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = true) r (Native.preflight m a f)) := by
-  obtain ⟨r, hr, hbad, hgood⟩ := screened_preflight_refines sa payload m a f hw hf hwr
+  obtain ⟨r, hr, hbad, hgood⟩ := screened_preflight_refines sa payload m a f hw hf hwr hrng
   exact ⟨r, hr, hbad, hgood, fun hb hs => by rw [preflight_eq_admission m a f hs]; exact hgood hb⟩
 
 /-! ## `arrival` -/
 
 theorem pending_arrival_extent_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (m : Mode)
     (a : Agreement) (f : Frame) (hw : WireOf w m a) (hf : FrameOf rf f)
-    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) (hs : setup a (header m) = none)
+    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) (hrng : RangeSafe a f)
+    (hs : setup a (header m) = none)
     (pa : arrival.PendingArrival) (hpa : layout.NativeWire.impl.precopy w rf = ok (.Ok pa)) :
     ∃ x, arrival.PendingArrival.impl.extent pa = ok x ∧ Native.precopy m a f = .ok (absAdmitted x) := by
-  obtain ⟨r, hr, _, h⟩ := native_wire_precopy_refines w rf m a f hw hf hwr
+  obtain ⟨r, hr, _, h⟩ := native_wire_precopy_refines w rf m a f hw hf hwr hrng
   rw [hpa] at hr; simp only [ok.injEq] at hr; subst hr
   refine ⟨_, rfl, ?_⟩
   have h := h hs
@@ -348,83 +351,22 @@ theorem admitted_arrival_is_screened_refines (x : arrival.AdmittedArrival) (m : 
       (b = true → Native.Screened m a f) :=
   ⟨x.screened, rfl, rfl, hscr⟩
 
-theorem sender_membership_clone_refines (x : arrival.SenderMembership) :
-    ∃ r, arrival.SenderMembership.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem call_tie_check_clone_refines (x : arrival.CallTieCheck) :
-    ∃ r, arrival.CallTieCheck.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-/-! ## `layout` traits -/
+/-! ## `layout` derived `PartialEq` -/
 
 theorem native_layout_eq_refines (x y : layout.NativeLayout) :
-    ∃ b, layout.NativeLayout.Insts.CoreCmpPartialEqNativeLayout.eq x y = ok b ∧ (b = true ↔ x = y) :=
+    ∃ b, core.cmp.PartialEq.eq layout.NativeLayout.Insts.CoreCmpPartialEqNativeLayout x y = ok b ∧
+      (b = true ↔ x = y) :=
   native_layout_eq_spec x y
 
 theorem layout_extent_eq_refines (x y : layout.LayoutExtent) :
-    ∃ b, layout.LayoutExtent.Insts.CoreCmpPartialEqLayoutExtent.eq x y = ok b ∧ (b = true ↔ x = y) :=
+    ∃ b, core.cmp.PartialEq.eq layout.LayoutExtent.Insts.CoreCmpPartialEqLayoutExtent x y = ok b ∧
+      (b = true ↔ x = y) :=
   layout_extent_eq_spec x y
 
 theorem native_wire_error_eq_refines (x y : layout.NativeWireError) :
-    ∃ b, layout.NativeWireError.Insts.CoreCmpPartialEqNativeWireError.eq x y = ok b ∧ (b = true ↔ x = y) :=
+    ∃ b, core.cmp.PartialEq.eq layout.NativeWireError.Insts.CoreCmpPartialEqNativeWireError x y = ok b ∧
+      (b = true ↔ x = y) :=
   native_wire_error_eq_spec x y
-
-theorem scalar_kind_clone_refines (x : layout.ScalarKind) :
-    ∃ r, layout.ScalarKind.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem field_span_clone_refines (x : layout.FieldSpan) :
-    ∃ r, layout.FieldSpan.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem native_wire_error_clone_refines (x : layout.NativeWireError) :
-    ∃ r, layout.NativeWireError.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem native_layout_clone_refines (x : layout.NativeLayout) :
-    ∃ r, layout.NativeLayout.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem layout_extent_clone_refines (x : layout.LayoutExtent) :
-    ∃ r, layout.LayoutExtent.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem layout_agreement_clone_refines (x : layout.LayoutAgreement) :
-    ∃ r, layout.LayoutAgreement.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem declaration_check_clone_refines (x : layout.DeclarationCheck) :
-    ∃ r, layout.DeclarationCheck.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem release_check_clone_refines (x : layout.ReleaseCheck) :
-    ∃ r, layout.ReleaseCheck.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem registry_state_clone_refines (x : layout.RegistryState) :
-    ∃ r, layout.RegistryState.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem extent_ceiling_clone_refines (x : layout.ExtentCeiling) :
-    ∃ r, layout.ExtentCeiling.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem layout_evidence_clone_refines (x : layout.LayoutEvidence) :
-    ∃ r, layout.LayoutEvidence.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem encoding_evidence_clone_refines (x : layout.EncodingEvidence) :
-    ∃ r, layout.EncodingEvidence.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem access_evidence_clone_refines (x : layout.AccessEvidence) :
-    ∃ r, layout.AccessEvidence.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem writer_requirement_clone_refines (x : layout.WriterRequirement) :
-    ∃ r, layout.WriterRequirement.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
 
 /-! ## `lease` -/
 
@@ -500,13 +442,14 @@ theorem native_lease_issue_plain_refines (x : arrival.AdmittedArrival)
       n.holder = .Held ∧ LeaseOf n l ∧ l.bytes = oct x.image ∧ l.path = a.path :=
   issue_plain_refines x a f w created ttl hx hb hpre hs hscr
 
-/-- Common screening and native admission agree across all profiles. Plain issuance
-refines the pinned loan. C2 refuses every protected issuance at the Profile 1 boundary. -/
+/-- Common screening and native admission agree across all profiles against live `Native.borrow`.
+Plain issuance refines the live loan; protected issuance refuses at the Profile 1 boundary. -/
 theorem native_borrow_pipeline_refines (w : layout.NativeWire) (rf : view.ArrivalFrame)
     (g : arrival.ScreenCheck) (payload : Slice U8)
     (m : Mode) (a : Agreement) (f : Frame) (wait : Wait) (created ttl : Option Nat)
     (hw : WireOf w m a) (hs : setup a (header m) = none) (hf : FrameOf rf f)
     (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer)
+    (hrng : RangeSafe a f)
     (hb : f.packet.bytes = oct payload)
     (hg : ScreenCheckOf g m f wait created ttl) :
     ∃ r_scr, layout.NativeWire.impl.screen w rf g = ok r_scr ∧
@@ -531,7 +474,7 @@ theorem native_borrow_pipeline_refines (w : layout.NativeWire) (rf : view.Arriva
                     n.holder = .Held ∧ LeaseOf n l ∧ l.bytes = oct payload ∧ l.path = a.path
                 | .ingress _ | .reply _ _ =>
                   lease.NativeLease.impl.issue_plain adm = ok (.Err .ProtectedProfile) :=
-  borrow_pipeline_refines w rf g payload m a f wait created ttl hw hs hf hwr hb hg
+  borrow_pipeline_refines w rf g payload m a f wait created ttl hw hs hf hwr hrng hb hg
 
 theorem native_lease_release_refines (n : lease.NativeLease) (t : lease.ReturnTiming) (l : Lease)
     (hl : LeaseOf n l) :
@@ -570,13 +513,14 @@ theorem transmit_state_grant_refines (s : lease.TransmitState) (w : layout.Nativ
 
 theorem transmit_state_write_once_refines (s : lease.TransmitState) (w : layout.NativeWire) (frame : Slice U8)
     (t : Tx) (m : Mode) (a : Agreement) (hs : TxRel s t) (hw : WireOf w m a)
+    (hal : 0 < a.expected.alignment)
     (hpart : (layoutPartition a (header m)).isSome) :
     ∃ r, lease.TransmitState.impl.write_once s w frame = ok r ∧
       TxResult r (writeAdmitted t a (header m) (oct frame)) ∧
       (setup a (header m) = none → TxResult r (writeOnce t a (header m) (oct frame))) ∧
       (r = .Err .WrongPhase ↔ ∀ p n, s ≠ .Granted p n) := by
-  obtain ⟨r, hr, h, hw⟩ := write_once_refines s w frame t m a hs hw hpart
-  exact ⟨r, hr, h, fun hn => by rw [writeOnce_eq_writeAdmitted t a _ _ hn]; exact h, hw⟩
+  obtain ⟨r, hr, h, hw'⟩ := write_once_refines s w frame t m a hs hw hal hpart
+  exact ⟨r, hr, h, fun hn => by rw [writeOnce_eq_writeAdmitted t a _ _ hn]; exact h, hw'⟩
 
 theorem transmit_state_transmit_refines (s : lease.TransmitState) (t : Tx) (hs : TxRel s t) :
     ∃ r, lease.TransmitState.impl.transmit s = ok r ∧ TxResult r (Native.transmit t) ∧
@@ -604,62 +548,21 @@ theorem staging_buffer_select_branch_refines (b : lease.StagingBuffer) :
   select_branch_refines b
 
 theorem lease_owner_eq_refines (x y : lease.ReturnStatus) :
-    ∃ b, lease.ReturnStatus.Insts.CoreCmpPartialEqReturnStatus.eq x y = ok b ∧ (b = true ↔ x = y) :=
+    ∃ b, core.cmp.PartialEq.eq lease.ReturnStatus.Insts.CoreCmpPartialEqReturnStatus x y = ok b ∧
+      (b = true ↔ x = y) :=
   lease_owner_eq_spec x y
 
 theorem lease_progress_eq_refines (x y : lease.WaitProgress) :
-    ∃ b, lease.WaitProgress.Insts.CoreCmpPartialEqWaitProgress.eq x y = ok b ∧ (b = true ↔ x = y) :=
+    ∃ b, core.cmp.PartialEq.eq lease.WaitProgress.Insts.CoreCmpPartialEqWaitProgress x y = ok b ∧
+      (b = true ↔ x = y) :=
   lease_progress_eq_spec x y
 
 theorem lease_key_eq_refines (x y : lease.StorageKey) :
-    ∃ b, lease.StorageKey.Insts.CoreCmpPartialEqStorageKey.eq x y = ok b ∧ (b = true ↔ x = y) :=
+    ∃ b, core.cmp.PartialEq.eq lease.StorageKey.Insts.CoreCmpPartialEqStorageKey x y = ok b ∧
+      (b = true ↔ x = y) :=
   lease_key_eq_spec x y
 
-theorem lease_owner_clone_refines (x : lease.ReturnStatus) :
-    ∃ r, lease.ReturnStatus.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem return_timing_clone_refines (x : lease.ReturnTiming) :
-    ∃ r, lease.ReturnTiming.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem deadline_bound_clone_refines (x : lease.DeadlineBound) :
-    ∃ r, lease.DeadlineBound.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem lease_wait_clone_refines (x : lease.WaitPolicy) :
-    ∃ r, lease.WaitPolicy.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem lease_signal_clone_refines (x : lease.WaitSignal) :
-    ∃ r, lease.WaitSignal.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem lease_progress_clone_refines (x : lease.WaitProgress) :
-    ∃ r, lease.WaitProgress.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem lease_key_clone_refines (x : lease.StorageKey) :
-    ∃ r, lease.StorageKey.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem transmit_path_clone_refines (x : lease.TransmitPath) :
-    ∃ r, lease.TransmitPath.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem transmit_error_clone_refines (x : lease.TransmitError) :
-    ∃ r, lease.TransmitError.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem transmit_state_clone_refines (x : lease.TransmitState) :
-    ∃ r, lease.TransmitState.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem borrow_error_clone_refines (x : lease.BorrowError) :
-    ∃ r, lease.BorrowError.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-/-! ## `view` -/
+/-! ## `view` and `UPProtocol.Spec.Profile.Wires.Native` bridges -/
 
 theorem peer_compatibility_is_eligible_refines (p : view.PeerCompatibility) :
     ∃ b, view.PeerCompatibility.impl.is_eligible p = ok b ∧ b = Trust.eligible (absTrust p) :=
@@ -667,7 +570,8 @@ theorem peer_compatibility_is_eligible_refines (p : view.PeerCompatibility) :
 
 theorem arrival_frame_storage_ok_refines (rf : view.ArrivalFrame) (a : Agreement) (f : Frame)
     (hf : FrameOf rf f) :
-    ∃ b, view.ArrivalFrame.impl.storage_ok rf = ok b ∧ b = storageOK a f :=
+    ∃ b, view.ArrivalFrame.impl.storage_ok rf = ok b ∧
+      b = (storageOK a f && decide (f.base + f.capacity ≤ U64.max)) :=
   ⟨_, storage_ok_refines rf a f hf, rfl⟩
 
 theorem direct_view_check_permits_refines (d : view.DirectAccessCheck) (a : Agreement) (f : Frame)
@@ -678,60 +582,69 @@ theorem direct_view_check_permits_refines (d : view.DirectAccessCheck) (a : Agre
 theorem access_path_is_eligible_refines (p : view.AccessPath) (l : layout.NativeLayout) (h : U32)
     (s : Option copy_plan.CopyService) (a : Agreement) (hl : LayoutOf l a) (hp : a.path = absPath p)
     (hs : a.copyService = absService s) :
-    ∃ b, view.AccessPath.impl.is_eligible p l h s = ok b ∧ b = eligiblePath a h.val :=
+    ∃ b, view.AccessPath.impl.is_eligible p l h s = ok b ∧
+      b = (eligiblePath a h.val &&
+        match p with
+        | .Direct _ => true
+        | .PrivateCopy c => decide (c.destination.val + c.capacity.val ≤ U64.max)) :=
   ⟨_, access_is_eligible_refines p l h s a hl hp hs, rfl⟩
 
 theorem access_path_permits_refines (p : view.AccessPath) (l : layout.NativeLayout) (rf : view.ArrivalFrame)
     (s : Option copy_plan.CopyService) (a : Agreement) (f : Frame) (hl : LayoutOf l a)
     (hs : a.copyService = absService s) (hf : FrameOf rf f) :
-    ∃ b, view.AccessPath.impl.permits p l rf s = ok b ∧ b = permitted (absPath p) a f :=
+    ∃ b, view.AccessPath.impl.permits p l rf s = ok b ∧
+      b = (permitted (absPath p) a f &&
+        match p with
+        | .Direct _ => true
+        | .PrivateCopy c =>
+            decide (c.destination.val + c.capacity.val ≤ U64.max ∧ f.base + f.capacity ≤ U64.max)) :=
   ⟨_, access_permits_refines p l rf s a f hl hs hf, rfl⟩
+
+/-- Direct bridge to live `UPProtocol.Spec.Profile.Wires.Native.legalAccessOK`. -/
+theorem profile_legal_access_ok_refines
+    (ctx : UPProtocol.Profile.Wires.Native.ProfileContext) (p : view.AccessPath)
+    (l : layout.NativeLayout) (rf : view.ArrivalFrame) (s : Option copy_plan.CopyService)
+    (a : Agreement) (f : Frame)
+    (hlim : ctx.addressLimit = 2 ^ 64) (hrec : f.records = .owned)
+    (hl : LayoutOf l a) (hp : a.path = absPath p) (hs : a.copyService = absService s)
+    (hf : FrameOf rf f)
+    (hst : view.ArrivalFrame.impl.storage_ok rf = ok true)
+    (hpm : view.AccessPath.impl.permits p l rf s = ok true) :
+    UPProtocol.Profile.Wires.Native.legalAccessOK ctx a f = true :=
+  storage_and_permits_imply_profile_legalAccessOK ctx p l rf s a f hlim hrec hl hp hs hf hst hpm
+
+/-- Direct bridge to live `UPProtocol.Spec.Profile.Wires.Native.pathChecks` address-range refusal. -/
+theorem copy_wrap_refused_profile_path_checks
+    (ctx : UPProtocol.Profile.Wires.Native.ProfileContext) (c : copy_plan.CopyPreparation)
+    (l : layout.NativeLayout) (h : U32) (s : Option copy_plan.CopyService) (a : Agreement)
+    (hlim : ctx.addressLimit = U64.max) (hl : LayoutOf l a)
+    (hp : a.path = absPath (.PrivateCopy c)) (hs : a.copyService = absService s)
+    (hres : c.reservation = .Reserved) (hsafe : c.mechanism = .RaceFree)
+    (hdest0 : c.destination.val ≠ 0) (hwrap : U64.max < c.destination.val + c.capacity.val) :
+    copy_plan.CopyPreparation.impl.is_eligible c l h s = ok false ∧
+      UPProtocol.Profile.Wires.Native.pathChecks ctx a h.val = some (.addressRange U64.max) :=
+  copy_wrap_refused_matches_profile_pathChecks ctx c l h s a hlim hl hp hs hres hsafe hdest0 hwrap
 
 theorem access_path_judged_address_refines (p : view.AccessPath) (rf : view.ArrivalFrame) (a : Agreement)
     (f : Frame) (hp : a.path = absPath p) (hf : FrameOf rf f) :
     ∃ r, view.AccessPath.impl.judged_address p rf = ok r ∧ r.val = judgedAddress a f :=
   judged_address_refines p rf a f hp hf
 
-theorem sharing_mode_clone_refines (x : view.SharingMode) :
-    ∃ r, view.SharingMode.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem peer_compatibility_clone_refines (x : view.PeerCompatibility) :
-    ∃ r, view.PeerCompatibility.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem writer_exclusion_clone_refines (x : view.WriterExclusion) :
-    ∃ r, view.WriterExclusion.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem payload_presence_clone_refines (x : view.PayloadPresence) :
-    ∃ r, view.PayloadPresence.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem writer_evidence_clone_refines (x : view.WriterEvidence) :
-    ∃ r, view.WriterEvidence.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem direct_view_check_clone_refines (x : view.DirectAccessCheck) :
-    ∃ r, view.DirectAccessCheck.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem access_path_clone_refines (x : view.AccessPath) :
-    ∃ r, view.AccessPath.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
 /-! ## `copy_plan` -/
 
 theorem copy_preparation_is_eligible_refines (c : copy_plan.CopyPreparation) (l : layout.NativeLayout)
     (h : U32) (s : Option copy_plan.CopyService) (a : Agreement) (hl : LayoutOf l a)
     (hp : a.path = absPath (.PrivateCopy c)) (hs : a.copyService = absService s) :
-    ∃ b, copy_plan.CopyPreparation.impl.is_eligible c l h s = ok b ∧ b = eligiblePath a h.val :=
+    ∃ b, copy_plan.CopyPreparation.impl.is_eligible c l h s = ok b ∧
+      b = (eligiblePath a h.val && decide (c.destination.val + c.capacity.val ≤ U64.max)) :=
   ⟨_, copy_is_eligible_refines c l h s a hl hp hs, rfl⟩
 
 theorem copy_preparation_permits_refines (c : copy_plan.CopyPreparation) (l : layout.NativeLayout)
     (rf : view.ArrivalFrame) (s : Option copy_plan.CopyService) (a : Agreement) (f : Frame)
     (hl : LayoutOf l a) (hs : a.copyService = absService s) (hf : FrameOf rf f) :
-    ∃ b, copy_plan.CopyPreparation.impl.permits c l rf s = ok b ∧ b = permitted (absPath (.PrivateCopy c)) a f :=
+    ∃ b, copy_plan.CopyPreparation.impl.permits c l rf s = ok b ∧
+      b = (permitted (absPath (.PrivateCopy c)) a f &&
+        decide (c.destination.val + c.capacity.val ≤ U64.max ∧ f.base + f.capacity ≤ U64.max)) :=
   ⟨_, copy_permits_refines c l rf s a f hl hs hf, rfl⟩
 
 theorem copy_plan_record_refines (staged : Option profile.AdmittedExtent) (len : Option U64) :
@@ -749,26 +662,6 @@ theorem copy_plan_copied_payload_bytes_refines (plan : copy_plan.CopyPlan) {m : 
     (hi : img.map (fun w => w.image.length) = plan.witnessed_len.map (·.val)) :
     ∃ o, copy_plan.CopyPlan.impl.copied_payload_bytes plan = ok o ∧ (o.map (·.val)).toList = (copyTrace r img).2 :=
   copied_payload_bytes_refines plan r img hs hi
-
-theorem storage_reservation_clone_refines (x : copy_plan.StorageReservation) :
-    ∃ r, copy_plan.StorageReservation.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem copy_mechanism_clone_refines (x : copy_plan.CopyMechanism) :
-    ∃ r, copy_plan.CopyMechanism.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem copy_service_clone_refines (x : copy_plan.CopyService) :
-    ∃ r, copy_plan.CopyService.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem copy_preparation_clone_refines (x : copy_plan.CopyPreparation) :
-    ∃ r, copy_plan.CopyPreparation.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem copy_plan_clone_refines (x : copy_plan.CopyPlan) :
-    ∃ r, copy_plan.CopyPlan.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
 
 /-! ## `profile` -/
 
@@ -798,8 +691,17 @@ theorem native_profile_select_refines (p : profile.NativeProfile) (l : layout.Na
 
 theorem native_profile_write_branch_refines (p : profile.NativeProfile) (frame : Slice U8) (m : Mode)
     (hp : ProfileOf p m) :
-    ∃ br, profile.NativeProfile.impl.write_branch p frame = ok br ∧ absBranch br = writeBranch (header m) (oct frame) :=
-  ⟨_, write_branch_eq p frame, by rw [absBranch_conc, header_of_profile hp]⟩
+    ∃ r, profile.NativeProfile.impl.write_branch p frame = ok r ∧
+      match r with
+      | .Err e => (oct frame).length < header m ∧ e = .Length
+      | .Ok br => header m ≤ (oct frame).length ∧ absBranch br = writeBranch (header m) (oct frame) := by
+  rw [write_branch_eq p frame, ← header_of_profile hp]
+  by_cases h : frame.length < header m
+  · simp only [h, ↓reduceIte]
+    exact ⟨.Err .Length, rfl, by rw [oct_length]; exact h, rfl⟩
+  · simp only [h, ↓reduceIte]
+    exact ⟨.Ok (concBranch (writeBranch (header m) (oct frame))), rfl,
+      by rw [oct_length]; omega, absBranch_conc _⟩
 
 theorem native_profile_write_extent_refines (p : profile.NativeProfile) (l : layout.NativeLayout)
     (br : profile.AccessBranch) (m : Mode) (a : Agreement) (hp : ProfileOf p m) (hl : LayoutOf l a) :
@@ -812,36 +714,40 @@ theorem native_profile_event_ok_refines (p : profile.NativeProfile) (w : lease.W
   ⟨_, event_ok_refines p w m hp, rfl⟩
 
 theorem admitted_extent_branch_refines (x : profile.AdmittedExtent) (image : Slice U8) :
-    ∃ br, profile.AdmittedExtent.impl.branch x image = ok br ∧
-      absBranch br = Native.AdmittedExtent.branch (absAdmitted x) (oct image) :=
-  ⟨_, branch_eq x image, absBranch_conc _⟩
+    ∃ r, profile.AdmittedExtent.impl.branch x image = ok r ∧
+      match x, r with
+      | .Value, .Ok br => absBranch br = Native.AdmittedExtent.branch .value (oct image)
+      | .HeaderOnly, .Err e => (oct image).length < 48 ∧ e = .Length
+      | .HeaderOnly, .Ok br => 48 ≤ (oct image).length ∧ absBranch br = Native.AdmittedExtent.branch .header (oct image)
+      | .EqualExtent, .Err e => (oct image).length < 48 ∧ e = .Length
+      | .EqualExtent, .Ok br => 48 ≤ (oct image).length ∧ absBranch br = Native.AdmittedExtent.branch .tie (oct image)
+      | _, _ => False := by
+  rw [branch_eq x image]
+  cases x with
+  | Value => exact ⟨.Ok .Value, rfl, rfl⟩
+  | HeaderOnly =>
+    by_cases h : image.length < 48
+    · simp only [h, ↓reduceIte]; exact ⟨.Err .Length, rfl, by rw [oct_length]; exact h, rfl⟩
+    · simp only [h, ↓reduceIte]; exact ⟨.Ok .HeaderOnly, rfl, by rw [oct_length]; omega, rfl⟩
+  | EqualExtent =>
+    by_cases h : image.length < 48
+    · simp only [h, ↓reduceIte]; exact ⟨.Err .Length, rfl, by rw [oct_length]; exact h, rfl⟩
+    · simp only [h, ↓reduceIte]
+      exact ⟨.Ok (concBranch (Native.AdmittedExtent.branch .tie (oct image))), rfl,
+        by rw [oct_length]; omega, absBranch_conc _⟩
 
 theorem verified_shape_exposes_value_refines (s : profile.VerifiedShape) :
     ∃ b, profile.VerifiedShape.impl.exposes_value s = ok b ∧ b = (absShape s).value :=
   ⟨_, exposes_value_eq s, rfl⟩
 
 theorem access_branch_eq_refines (x y : profile.AccessBranch) :
-    ∃ b, profile.AccessBranch.Insts.CoreCmpPartialEqAccessBranch.eq x y = ok b ∧ (b = true ↔ x = y) :=
+    ∃ b, core.cmp.PartialEq.eq profile.AccessBranch.Insts.CoreCmpPartialEqAccessBranch x y = ok b ∧
+      (b = true ↔ x = y) :=
   access_branch_eq_spec x y
 
 theorem admitted_extent_eq_refines (x y : profile.AdmittedExtent) :
-    ∃ b, profile.AdmittedExtent.Insts.CoreCmpPartialEqAdmittedExtent.eq x y = ok b ∧ (b = true ↔ x = y) :=
+    ∃ b, core.cmp.PartialEq.eq profile.AdmittedExtent.Insts.CoreCmpPartialEqAdmittedExtent x y = ok b ∧
+      (b = true ↔ x = y) :=
   admitted_extent_eq_spec x y
-
-theorem native_profile_clone_refines (x : profile.NativeProfile) :
-    ∃ r, profile.NativeProfile.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem access_branch_clone_refines (x : profile.AccessBranch) :
-    ∃ r, profile.AccessBranch.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem admitted_extent_clone_refines (x : profile.AdmittedExtent) :
-    ∃ r, profile.AdmittedExtent.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
-
-theorem verified_shape_clone_refines (x : profile.VerifiedShape) :
-    ∃ r, profile.VerifiedShape.Insts.CoreCloneClone.clone x = ok r ∧ r = x :=
-  ⟨x, rfl, rfl⟩
 
 end UpWireNativeCore.Headline

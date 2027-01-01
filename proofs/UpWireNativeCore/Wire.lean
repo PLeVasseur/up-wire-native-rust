@@ -6,20 +6,16 @@ import UpWireNativeCore.WireSetup
 
 Covers `NativeWire::{layout,profile,ceiling,encoding_id,access,matches_writer,value_identity,
 screen,precopy,preflight}`, `ScreenedArrival::{precopy,preflight}`,
-`PendingArrival::{extent,is_screened,postcopy}` and the `AdmittedArrival` getters against
-`Native.{matchesWriter,valueIdentity,screened,timedReply,assessWithAge,precopy,postcopy,preflight}`
-and `Native.borrow`. The fingerprint of the agreed descriptor stands for complete identity
-comparison (`WriterOf`).
+`PendingArrival::{extent,is_screened,postcopy}` and the `AdmittedArrival` getters against live
+`UPProtocol.Spec.Wires.Native` (`matchesWriter`, `valueIdentity`, `screened`, `timedReply`,
+`assessWithAge`, `precopy`, `postcopy`, `preflight`, `borrow`) and
+`UPProtocol.Spec.Profile.Wires.Native` (`legalAccessOK`, `judge` overflow-checked inner address).
 -/
 
 open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires UPProtocol.Wires.E2E UPProtocol.Wires.Native
 
 namespace UpWireNativeCore
-set_option linter.unusedSimpArgs false
-set_option linter.unusedTactic false
-set_option linter.unnecessarySimpa false
-set_option linter.unnecessarySeqFocus false
 
 /-! ## Getters -/
 
@@ -29,7 +25,7 @@ theorem wire_layout_refines (w : layout.NativeWire) (m : Mode) (a : Agreement) (
 theorem wire_profile_refines (w : layout.NativeWire) (m : Mode) (a : Agreement) (hw : WireOf w m a) :
     ∃ p, layout.NativeWire.impl.profile w = ok p ∧ ProfileOf p m := ⟨_, rfl, hw.1⟩
 
-theorem wire_ceiling_refines (w : layout.NativeWire) (p : DeploymentProfile) (q : layout.WireSetup)
+theorem wire_ceiling_refines (w : layout.NativeWire) (p : Native.NativeProfile) (q : layout.WireSetup)
     (m : Mode) (a : Agreement) (hs : SetupOf p q m a) (hw : layout.NativeWire.impl.setup q = ok (.Ok w)) :
     ∃ c, layout.NativeWire.impl.ceiling w = ok c ∧ c = q.ceiling ∧
       (header m ≠ 0 → extent a (header m) ≤ c.max_octets.val) := by
@@ -47,21 +43,6 @@ theorem wire_access_refines (w : layout.NativeWire) (m : Mode) (a : Agreement) (
     ∃ p, layout.NativeWire.impl.access w = ok p ∧ absPath p = a.path := ⟨_, rfl, hw.2.2.2.1.symm⟩
 
 /-! ## Common pre-admission screen (`NativeWire::screen`) -/
-
-private theorem u128_wrapping_add_u64 (x y : U64) :
-    (core.num.U128.wrapping_add (UScalar.cast UScalarTy.U128 x) (UScalar.cast UScalarTy.U128 y)).val =
-      x.val + y.val := by
-  have hx := x.hBounds
-  have hy := y.hBounds
-  change (core.num.U128.wrapping_add (UScalar.cast UScalarTy.U128 x)
-    (UScalar.cast UScalarTy.U128 y)).bv.toNat = _
-  rw [core.num.U128.wrapping_add_bv_eq, BitVec.toNat_add]
-  have h1 : (UScalar.cast UScalarTy.U128 x).bv.toNat = x.val := cast_u128_u64 x
-  have h2 : (UScalar.cast UScalarTy.U128 y).bv.toNat = y.val := cast_u128_u64 y
-  rw [h1, h2]
-  apply Nat.mod_eq_of_lt
-  simp [U64.max, U64.numBits] at hx hy
-  omega
 
 private theorem borrow_loan_none_of_error {m : Mode} {a : Agreement} {f : Frame} {w : Wait}
     {created ttl : Option Nat} {why : Refusal}
@@ -139,7 +120,7 @@ theorem wire_screen_protected_refuses_mismatch (w : layout.NativeWire) (rf : vie
   cases hp : w.route_profile with
   | Plain => simp [hp, headerOf] at hprot
   | Topic =>
-    simp only [hp] at hok
+    rw [hp] at hok
     cases hs : g.sender <;> simp only [hs, bind_ok, ↓reduceIte, Bool.false_eq_true] at hok
     · cases he : profile.NativeProfile.impl.event_ok .Topic g.wait with
       | ret b =>
@@ -154,7 +135,7 @@ theorem wire_screen_protected_refuses_mismatch (w : layout.NativeWire) (rf : vie
       | _ => simp [he] at hok
     · simp at hok
   | Request =>
-    simp only [hp] at hok
+    rw [hp] at hok
     cases hs : g.sender <;> simp only [hs, bind_ok, ↓reduceIte, Bool.false_eq_true] at hok
     · cases he : profile.NativeProfile.impl.event_ok .Request g.wait with
       | ret b =>
@@ -169,7 +150,7 @@ theorem wire_screen_protected_refuses_mismatch (w : layout.NativeWire) (rf : vie
       | _ => simp [he] at hok
     · simp at hok
   | Response =>
-    simp only [hp] at hok
+    rw [hp] at hok
     cases ht : g.call_tie <;> simp only [ht, bind_ok, ↓reduceIte, Bool.false_eq_true] at hok
     · cases hs : g.sender <;> simp only [hs, bind_ok, ↓reduceIte, Bool.false_eq_true] at hok
       · obtain ⟨wr, hwr, _⟩ := wall_reading_refines g.wait
@@ -177,7 +158,6 @@ theorem wire_screen_protected_refuses_mismatch (w : layout.NativeWire) (rf : vie
         cases wr with
         | none => simp at hok
         | some now =>
-          simp only at hok
           by_cases hdl : now > g.call_deadline
           · simp [hdl] at hok
           · simp only [hdl, ↓reduceIte] at hok
@@ -216,13 +196,20 @@ theorem wire_screen_protected_refuses_mismatch (w : layout.NativeWire) (rf : vie
                 | none => simp [hcr] at hok
                 | some created =>
                   simp only [hcr, lift, bind_ok] at hok
-                  by_cases hage : core.num.U128.wrapping_add (UScalar.cast .U128 created)
-                      (UScalar.cast .U128 ttl) < UScalar.cast .U128 now
-                  · simp [hage] at hok
-                  · simp only [hage, ↓reduceIte] at hok
+                  cases hadd : U64.checked_add created ttl with
+                  | none =>
+                    simp only [hadd, bind_ok, Bool.false_eq_true, ↓reduceIte] at hok
                     cases he : profile.NativeProfile.impl.event_ok .Response g.wait with
                     | ret b2 => simp only [he, bind_ok] at hok; exact finish b2 hok
                     | _ => simp [he] at hok
+                  | some exp =>
+                    simp only [hadd, bind_ok] at hok
+                    by_cases hage : exp < now
+                    · simp [hage] at hok
+                    · simp only [hage, decide_false, Bool.false_eq_true, ↓reduceIte] at hok
+                      cases he : profile.NativeProfile.impl.event_ok .Response g.wait with
+                      | ret b2 => simp only [he, bind_ok] at hok; exact finish b2 hok
+                      | _ => simp [he] at hok
               · simp only [ht0, ↓reduceIte] at hok
                 cases he : profile.NativeProfile.impl.event_ok .Response g.wait with
                 | ret b2 => simp only [he, bind_ok] at hok; exact finish b2 hok
@@ -271,7 +258,6 @@ theorem wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (g 
   · -- Topic
     obtain ⟨t, rfl, hk⟩ := hp
     rw [hpr] at hev
-    simp only [ScreenCheckOf] at hgate
     cases hsm : g.sender with
     | Undeclared =>
       rw [hsm] at hgate
@@ -310,8 +296,9 @@ theorem wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (g 
                 (fun _ => f.packet.present && f.packet.encoding == a.encoding) (fun _ => ()) =
                 .checked () := by
               simp [Rpc.screen, hmem, he, hpres, presentB, hfeq]
-            simp only [heq, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-            exact ⟨.Ok { wire := w, frame := { rf with presence := .Present } }, by simp [heq], rfl, hrf_pres hfp,
+            have hbn : (rf.encoding_id != w.encoding_raw) = false := by simp [heq]
+            simp only [hbn, Bool.false_eq_true, ↓reduceIte]
+            exact ⟨.Ok { wire := w, frame := { rf with presence := .Present } }, rfl, rfl, hrf_pres hfp,
               by rw [hrf_pres hfp]; exact ⟨hw, hf,
                 ⟨.inr ⟨t.plan, fun _ => eventOK (.ingress t) wait, hq⟩, hmem, he, hpres, hfeq⟩⟩⟩
           · have hfne : f.packet.encoding ≠ a.encoding := fun e =>
@@ -326,7 +313,6 @@ theorem wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (g 
   · -- Request
     obtain ⟨t, rfl, hk⟩ := hp
     rw [hpr] at hev
-    simp only [ScreenCheckOf] at hgate
     cases hsm : g.sender with
     | Undeclared =>
       rw [hsm] at hgate
@@ -365,8 +351,9 @@ theorem wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (g 
                 (fun _ => f.packet.present && f.packet.encoding == a.encoding) (fun _ => ()) =
                 .checked () := by
               simp [Rpc.screen, hmem, he, hpres, presentB, hfeq]
-            simp only [heq, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-            exact ⟨.Ok { wire := w, frame := { rf with presence := .Present } }, by simp [heq], rfl, hrf_pres hfp,
+            have hbn : (rf.encoding_id != w.encoding_raw) = false := by simp [heq]
+            simp only [hbn, Bool.false_eq_true, ↓reduceIte]
+            exact ⟨.Ok { wire := w, frame := { rf with presence := .Present } }, rfl, rfl, hrf_pres hfp,
               by rw [hrf_pres hfp]; exact ⟨hw, hf,
                 ⟨.inr ⟨t.plan, fun _ => eventOK (.ingress t) wait, hq⟩, hmem, he, hpres, hfeq⟩⟩⟩
           · have hfne : f.packet.encoding ≠ a.encoding := fun e =>
@@ -447,7 +434,6 @@ theorem wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (g 
           · have hle : now.val ≤ c.deadline := by
               rw [← hdl]; scalar_tac
             simp only [hgt, ↓reduceIte]
-            -- Helper for the tail after response-age passes (`notAged`).
             have tail :
                 (ttl.any (fun t => 0 < t && created.all (fun cr => cr + t < now.val)) = false) →
                 ∃ r,
@@ -512,8 +498,9 @@ theorem wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (g 
                         (fun _ => f.packet.present && f.packet.encoding == a.encoding) (fun _ => ()) =
                         .checked () := by
                       simp [Rpc.screen, hmem, htv, hpres, presentB, hfeq]
-                    simp only [heq, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-                    exact ⟨.Ok { wire := w, frame := { rf with presence := .Present } }, by simp [heq], rfl, hrf_pres hfp,
+                    have hbn : (rf.encoding_id != w.encoding_raw) = false := by simp [heq]
+                    simp only [hbn, Bool.false_eq_true, ↓reduceIte]
+                    exact ⟨.Ok { wire := w, frame := { rf with presence := .Present } }, rfl, rfl, hrf_pres hfp,
                       by rw [hrf_pres hfp]; exact ⟨hw, hf,
                         ⟨.inr ⟨c.plan, _, hq⟩, htie.symm, hmem, htv, hpres, hfeq⟩⟩⟩
                   · have hfne : f.packet.encoding ≠ a.encoding := fun e =>
@@ -557,33 +544,34 @@ theorem wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (g 
                   rw [hcr] at hcr_eq
                   have hcs : created = some rcr.val := hcr_eq.symm
                   simp only [lift, bind_ok]
-                  have hsum := u128_wrapping_add_u64 rcr rttl
-                  by_cases hage : core.num.U128.wrapping_add (UScalar.cast .U128 rcr)
-                      (UScalar.cast .U128 rttl) < UScalar.cast .U128 now
-                  · have hage' : rcr.val + rttl.val < now.val := by
-                      have : (core.num.U128.wrapping_add (UScalar.cast .U128 rcr)
-                        (UScalar.cast .U128 rttl)).val < (UScalar.cast .U128 now).val := by simpa using hage
-                      rw [hsum, cast_u128_u64] at this; exact this
-                    have htv : Rpc.timeVerdict c.deadline ⟨wallReading wait, created, ttl, eventOK (.reply c tie) wait⟩ =
-                        .responseAged := by
-                      simp [Rpc.timeVerdict, hwall, isWithinDeadline, hle, hts, hcs, ht0', hage']
-                    have herr : (assessWithAge (.reply c tie) a f (wallReading wait)
-                        (fun _ => eventOK (.reply c tie) wait) created ttl).outcome = .error .responseAge := by
-                      simp only [assessWithAge, timedReply, htok]
-                      have h := screened_outcome_expired (.reply c tie) a f c.plan
-                        (fun _ => Rpc.timeVerdict c.deadline ⟨wallReading wait, created, ttl, eventOK (.reply c tie) wait⟩ == .onTime)
-                        (fun _ => lateRefusal (Rpc.timeVerdict c.deadline ⟨wallReading wait, created, ttl, eventOK (.reply c tie) wait⟩))
-                        hmem (by simp [htv])
-                      simpa [htv, lateRefusal] using h
-                    simp only [hage, ↓reduceIte]
-                    exact ⟨.Err .ResponseAge, rfl, .responseAge, rfl, herr, borrow_loan_none_of_error herr⟩
-                  · have hnage' : ¬ rcr.val + rttl.val < now.val := by
-                      intro h; apply hage
-                      change (core.num.U128.wrapping_add (UScalar.cast .U128 rcr)
-                        (UScalar.cast .U128 rttl)).val < (UScalar.cast .U128 now).val
-                      rw [hsum, cast_u128_u64]; exact h
-                    simp only [hage, ↓reduceIte]
+                  rcases checked_add_cases rcr rttl with ⟨hadd, hgt_max⟩ | ⟨exp, hadd, hexp⟩
+                  · simp only [hadd, bind_ok, Bool.false_eq_true, ↓reduceIte]
+                    have hnow_le : now.val ≤ U64.max := by
+                      have hb : now.val < 18446744073709551616 := by have := now.hBounds; simpa using this
+                      rw [u64_max_eq]; omega
+                    have hnage' : ¬ rcr.val + rttl.val < now.val := by omega
                     exact tail (by simp [hts, hcs, hnage'])
+                  · simp only [hadd, bind_ok]
+                    by_cases hage : exp < now
+                    · have hage' : rcr.val + rttl.val < now.val := by
+                        rw [← hexp]; exact hage
+                      have htv : Rpc.timeVerdict c.deadline ⟨wallReading wait, created, ttl, eventOK (.reply c tie) wait⟩ =
+                          .responseAged := by
+                        simp [Rpc.timeVerdict, hwall, isWithinDeadline, hle, hts, hcs, ht0', hage']
+                      have herr : (assessWithAge (.reply c tie) a f (wallReading wait)
+                          (fun _ => eventOK (.reply c tie) wait) created ttl).outcome = .error .responseAge := by
+                        simp only [assessWithAge, timedReply, htok]
+                        have h := screened_outcome_expired (.reply c tie) a f c.plan
+                          (fun _ => Rpc.timeVerdict c.deadline ⟨wallReading wait, created, ttl, eventOK (.reply c tie) wait⟩ == .onTime)
+                          (fun _ => lateRefusal (Rpc.timeVerdict c.deadline ⟨wallReading wait, created, ttl, eventOK (.reply c tie) wait⟩))
+                          hmem (by simp [htv])
+                        simpa [htv, lateRefusal] using h
+                      simp only [hage, decide_true, ↓reduceIte]
+                      exact ⟨.Err .ResponseAge, rfl, .responseAge, rfl, herr, borrow_loan_none_of_error herr⟩
+                    · have hnage' : ¬ rcr.val + rttl.val < now.val := by
+                        rw [← hexp]; exact hage
+                      simp only [hage, decide_false, Bool.false_eq_true, ↓reduceIte]
+                      exact tail (by simp [hts, hcs, hnage'])
               · have ht0' : ¬ 0 < rttl.val := by simpa using ht0
                 simp only [ht0, ↓reduceIte]
                 exact tail (by simp [hts, ht0'])
@@ -601,59 +589,136 @@ theorem matches_writer_refines (w : layout.NativeWire) (ev : view.WriterEvidence
   have hid : decide (wr.identity = a.expected) = decide (fp = w.writer.fingerprint) :=
     decide_eq_decide.mpr hfp.symm
   simp only [hgen, hsel, hhash, hg, Bool.decide_and, hid]
-  cases hs : w.writer.selector <;> cases sel <;>
-    simp [u64_eq_iff, uncurry_apply_pair] <;>
-    by_cases c1 : fp = w.writer.fingerprint <;> (try simp [c1, u64_eq_iff]) <;>
-    by_cases c2 : gen.val = w.writer.generation.val <;> (try simp [c2])
+  cases hs : w.writer.selector <;> cases sel
+  · simp [u64_eq_iff]
+  · simp [u64_eq_iff]
+  · simp [u64_eq_iff]
+  · rename_i s1 s2
+    by_cases c1 : fp.val = w.writer.fingerprint.val <;> by_cases c2 : gen.val = w.writer.generation.val <;>
+      by_cases c3 : s2.val = s1.val <;> simp [c1, c2, c3, u64_eq_iff]
 
+/-- `NativeWire::value_identity` refines `Native.valueIdentity` when `judgedAddress + offset ≤ U64.max`,
+and fails closed with `Storage` when `judgedAddress + offset` overflows `U64.max` (matching
+`Profile.Wires.Native.judge` checked inner address). -/
 theorem value_identity_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (m : Mode) (a : Agreement)
     (f : Frame) (hw : WireOf w m a) (hf : FrameOf rf f)
     (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) :
-    ∃ r, layout.NativeWire.impl.value_identity w rf = ok r ∧ ExRel (fun (u v : Unit) => u = v) r (valueIdentity m a f) := by
+    ∃ r, layout.NativeWire.impl.value_identity w rf = ok r ∧
+      (judgedAddress a f + offset a (header m) ≤ U64.max →
+        ExRel (fun (u v : Unit) => u = v) r (valueIdentity m a f)) ∧
+      (U64.max < judgedAddress a f + offset a (header m) →
+        r = .Err .Writer ∨ r = .Err .Storage) := by
   have hw' := hw
   obtain ⟨hp, hl, _, hpath, _⟩ := hw'
   have hh := header_of_profile hp
   obtain ⟨off, hoff, hoffv⟩ := value_offset_spec w.agreed_layout (hdrU w.route_profile)
   obtain ⟨addr, haddr, haddrv⟩ := judged_address_refines w.access_path rf a f hpath hf
+  have hoff_spec : off.val = offset a (header m) := by
+    rw [hoffv, ← offset_of_layout hl, hdrU_val, ← hh]
   unfold layout.NativeWire.impl.value_identity valueIdentity
-  -- Writer evidence
   cases hrw : rf.writer <;> cases hfw : f.writer <;> rw [hrw, hfw] at hwr <;>
     simp only [WriterOf, Option.isNone_some, Option.isNone_none, Bool.false_eq_true, false_and, and_false] at hwr
   · simp only [bind_ok, uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, rfl, rfl⟩
+    exact ⟨_, rfl, fun _ => rfl, fun _ => Or.inl rfl⟩
   · rename_i ev wr
     have hm := matches_writer_refines w ev m a wr hw (by simpa [WriterOf] using hwr)
     simp only [hm, bind_ok, Option.any_some, uncurry_apply_pair]
     cases hmw : matchesWriter a wr
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact ⟨_, rfl, rfl⟩
+      exact ⟨_, rfl, fun _ => rfl, fun _ => Or.inl rfl⟩
     · have haddr' : view.AccessPath.impl.judged_address w.access_path { rf with writer := some ev } = ok addr := by
         rw [← haddr]; cases w.access_path <;> rfl
       simp only [↓reduceIte, Bool.not_true, Bool.false_eq_true, haddr', header_len_eq, hoff, lift,
-        layout.NativeLayout.impl.alignment, sum_divisible_eq, bind_ok]
-      rw [hoffv, haddrv, ← offset_of_layout hl, hdrU_val, ← hh, ← hl.2]
-      by_cases hd : (judgedAddress a f + offset a (header m)) % a.expected.alignment = 0 <;>
-        simp [hd, absRefusal]
+        bind_ok]
+      rcases checked_add_cases addr off with ⟨hadd, hgt⟩ | ⟨inner, hadd, hinner⟩
+      · simp only [hadd]
+        refine ⟨.Err .Storage, rfl, fun hle => ?_, fun _ => Or.inr rfl⟩
+        rw [← haddrv, ← hoff_spec] at hle; omega
+      · simp only [hadd, layout.NativeLayout.impl.alignment, divisible_eq, from_u64_u32_val, bind_ok]
+        have hin : inner.val = judgedAddress a f + offset a (header m) := by
+          rw [hinner, haddrv, hoff_spec]
+        rw [hin, ← hl.2]
+        by_cases hd : (judgedAddress a f + offset a (header m)) % a.expected.alignment = 0
+        · simp only [hd, decide_true, ↓reduceIte]
+          refine ⟨.Ok (), rfl, fun _ => by simp, fun hgt => ?_⟩
+          have hb : inner.val < 18446744073709551616 := by have := inner.hBounds; simpa using this
+          rw [u64_max_eq] at hgt; omega
+        · simp only [hd, decide_false, Bool.false_eq_true, ↓reduceIte]
+          exact ⟨.Err .Storage, rfl, fun _ => by simp [hd, absRefusal], fun _ => Or.inr rfl⟩
 
 /-! ## Ordered admission -/
 
+private theorem admittedExtent_cases {m : Mode} {a : Agreement} {n : Nat} {x : Native.AdmittedExtent}
+    (h : admittedExtent m a n = some x) :
+    (x = .value → n = extent a (header m)) ∧
+    (x = .header → n = 48) ∧
+    (x = .tie → n = extent a (header m) ∧ n = 48) := by
+  unfold admittedExtent at h
+  cases m with
+  | plain =>
+    dsimp only at h
+    by_cases h1 : n = extent a (header .plain) <;> simp [h1] at h
+    subst h; simp [h1]
+  | ingress t =>
+    dsimp only at h
+    by_cases h1 : n = extent a (header (.ingress t)) <;> simp [h1] at h
+    subst h; simp [h1]
+  | reply c tie =>
+    dsimp only at h
+    by_cases h1 : n = extent a (header (.reply c tie)) <;>
+      by_cases h2 : extent a (header (.reply c tie)) = 48 <;>
+      by_cases h3 : n = 48 <;> simp [h1, h2, h3] at h
+    all_goals subst h; simp [h1, h2, h3]
+
+private theorem inner_addr_le_of_admitted {m : Mode} {a : Agreement} {f : Frame}
+    (hrng : RangeSafe a f)
+    (hst : storageOK a f = true) (hpm : permitted a.path a f = true)
+    (hlen : f.packet.bytes.length = extent a (header m)) :
+    judgedAddress a f + offset a (header m) ≤ U64.max := by
+  have hoff_le : offset a (header m) ≤ extent a (header m) := by
+    unfold extent; omega
+  unfold RangeSafe judgedAddress at *
+  cases hp : a.path with
+  | direct t =>
+    dsimp only
+    unfold storageOK at hst
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hst
+    have := hst.2.2.1
+    omega
+  | copy dest cap res safe =>
+    simp only [hp] at hpm hrng ⊢
+    unfold permitted at hpm
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hpm
+    have hdest_cap := hrng.2
+    have hlen_cap := hpm.2.2.2.2.1
+    omega
+
 theorem precopy_inner_admission (w : layout.NativeWire) (rf : view.ArrivalFrame) (scr : Bool)
     (m : Mode) (a : Agreement) (f : Frame) (hw : WireOf w m a) (hf : FrameOf rf f)
-    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) :
+    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, layout.NativeWire.impl.precopy_inner w rf scr = ok r ∧
       ExRel (fun x y => x.wire = w ∧ x.frame = rf ∧ absAdmitted x.extent = y ∧ x.screened = scr)
         r (admission m a f) := by
   have hw' := hw
   obtain ⟨hp, hl, henc, hpath, hsvc, _, _⟩ := hw'
   have hh := header_of_profile hp
-  have hst := storage_ok_refines rf a f hf
-  have hpm := access_permits_refines w.access_path w.agreed_layout rf w.service a f hl hsvc hf
-  rw [← hpath] at hpm
+  have hst : view.ArrivalFrame.impl.storage_ok rf = ok (storageOK a f) := by
+    rw [storage_ok_refines rf a f hf, decide_eq_true hrng.1, Bool.and_true]
+  have hpm : view.AccessPath.impl.permits w.access_path w.agreed_layout rf w.service =
+      ok (permitted a.path a f) := by
+    rw [access_permits_refines w.access_path w.agreed_layout rf w.service a f hl hsvc hf, ← hpath]
+    match hpth : w.access_path with
+    | .Direct _ => simp
+    | .PrivateCopy c =>
+      have hcr : c.destination.val + c.capacity.val ≤ U64.max := by
+        have := hrng.2; rw [hpath, hpth] at this; exact this
+      dsimp only
+      rw [decide_eq_true ⟨hcr, hrng.1⟩, Bool.and_true]
   have had := admitted_extent_refines w.route_profile w.agreed_layout rf.payload_len m a hp hl
-  obtain ⟨vi, hvi, hviR⟩ := value_identity_refines w rf m a f hw hf hwr
+  obtain ⟨vi, hvi, hviR, _⟩ := value_identity_refines w rf m a f hw hf hwr
   obtain ⟨hb, hc, hi, hg, hlen, hpres, hex, hencf⟩ := hf
   unfold layout.NativeWire.impl.precopy_inner admission
-  simp only [header_len_eq, bind_ok, hh, uncurry_apply_pair]
+  simp only [header_len_eq, bind_ok, hh]
   by_cases h0 : headerOf w.route_profile = 0
   · have h0' : hdrU w.route_profile = 0#u32 := UScalar.eq_of_val_eq (by rw [hdrU_val, h0]; rfl)
     simp only [h0', h0, ↓reduceIte]
@@ -674,8 +739,15 @@ theorem precopy_inner_admission (w : layout.NativeWire) (rf : view.ArrivalFrame)
             cases hx : admittedExtent m a rf.payload_len.val
             · simp [absRefusal]
             · rename_i x
-              cases x <;> simp [concAdmitted, hvi, absAdmitted] <;>
-                (cases vi <;> cases hV : valueIdentity m a f <;> simp_all [ExRel, absAdmitted])
+              cases x with
+              | value =>
+                have hle := inner_addr_le_of_admitted hrng hS hP
+                  ((admittedExtent_cases (by rw [hlen]; exact hx)).1 rfl)
+                have hvi' := hviR hle
+                simp only [Option.map_some, concAdmitted, hvi, bind_ok, ↓reduceIte]
+                cases vi <;> cases hV : valueIdentity m a f <;> simp_all [ExRel, absAdmitted]
+              | header => simp [Option.map_some, concAdmitted, absAdmitted]
+              | tie => simp [Option.map_some, concAdmitted, absAdmitted]
       · have he' : (f.packet.encoding != a.encoding) = true := by
           simp [hencf, henc]; intro e'; exact he (UScalar.eq_of_val_eq e')
         have he'' : (rf.encoding_id != w.encoding_raw) = true := by simpa using he
@@ -691,24 +763,31 @@ theorem precopy_inner_admission (w : layout.NativeWire) (rf : view.ArrivalFrame)
         cases hx : admittedExtent m a rf.payload_len.val
         · simp [absRefusal]
         · rename_i x
-          cases x <;> simp [concAdmitted, hvi, absAdmitted] <;>
-            (cases vi <;> cases hV : valueIdentity m a f <;> simp_all [ExRel, absAdmitted])
+          cases x with
+          | value =>
+            have hle := inner_addr_le_of_admitted hrng hS hP
+              ((admittedExtent_cases (by rw [hlen]; exact hx)).1 rfl)
+            have hvi' := hviR hle
+            simp only [Option.map_some, concAdmitted, hvi, bind_ok, ↓reduceIte]
+            cases vi <;> cases hV : valueIdentity m a f <;> simp_all [ExRel, absAdmitted]
+          | header => simp [Option.map_some, concAdmitted, absAdmitted]
+          | tie => simp [Option.map_some, concAdmitted, absAdmitted]
 
 theorem precopy_admission (w : layout.NativeWire) (rf : view.ArrivalFrame) (m : Mode) (a : Agreement)
     (f : Frame) (hw : WireOf w m a) (hf : FrameOf rf f)
-    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) :
+    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, layout.NativeWire.impl.precopy w rf = ok r ∧
       ExRel (fun x y => x.wire = w ∧ x.frame = rf ∧ absAdmitted x.extent = y ∧ x.screened = false)
         r (admission m a f) :=
-  precopy_inner_admission w rf false m a f hw hf hwr
+  precopy_inner_admission w rf false m a f hw hf hwr hrng
 
 theorem screened_precopy_admission (sa : arrival.ScreenedArrival) (m : Mode) (a : Agreement)
     (f : Frame) (hw : WireOf sa.wire m a) (hf : FrameOf sa.frame f)
-    (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) :
+    (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, arrival.ScreenedArrival.impl.precopy sa = ok r ∧
       ExRel (fun x y => x.wire = sa.wire ∧ x.frame = sa.frame ∧ absAdmitted x.extent = y ∧
         x.screened = true) r (admission m a f) :=
-  precopy_inner_admission sa.wire sa.frame true m a f hw hf hwr
+  precopy_inner_admission sa.wire sa.frame true m a f hw hf hwr hrng
 
 /-- What a completed image records about the arrival it was admitted for. -/
 def ImageRel (image : Slice U8) (m : Mode) (a : Agreement) (f : Frame) (x : arrival.AdmittedArrival)
@@ -725,13 +804,17 @@ def withRetry (pa : arrival.PendingArrival) :
 
 theorem postcopy_refines (pa : arrival.PendingArrival) (image : Slice U8) (m : Mode) (a : Agreement)
     (f : Frame) (hw : WireOf pa.wire m a) (hf : FrameOf pa.frame f)
-    (hwr : WriterOf pa.wire.writer.fingerprint a pa.frame.writer f.writer) :
+    (hwr : WriterOf pa.wire.writer.fingerprint a pa.frame.writer f.writer)
+    (hinner : judgedAddress a f + offset a (header m) ≤ U64.max) :
     ∃ r, arrival.PendingArrival.impl.postcopy pa image = ok (withRetry pa r) ∧
       ((oct image).length ≠ f.packet.bytes.length → r = .Err .Length) ∧
+      ((pa.extent = .HeaderOnly ∨ pa.extent = .EqualExtent) → (oct image).length < 48 → r = .Err .Length) ∧
       ((oct image).length = f.packet.bytes.length →
+        ((pa.extent = .HeaderOnly ∨ pa.extent = .EqualExtent) → 48 ≤ (oct image).length) →
         ExRel (fun x br => ImageRel image m a f x br ∧ x.screened = pa.screened) r
           (Native.postcopy m a f (absAdmitted pa.extent) (oct image))) := by
-  obtain ⟨vi, hvi, hviR⟩ := value_identity_refines pa.wire pa.frame m a f hw hf hwr
+  obtain ⟨vi, hvi, hviR, _⟩ := value_identity_refines pa.wire pa.frame m a f hw hf hwr
+  have hvi' := hviR hinner
   obtain ⟨k, hk, hkv⟩ := key_for_frame_refines pa.frame pa.wire.access_path f hf
   obtain ⟨hp, hl, _, hpath, _⟩ := hw
   have hlen : (UScalar.cast UScalarTy.U64 (Slice.len image)).val = (oct image).length := by
@@ -745,59 +828,175 @@ theorem postcopy_refines (pa : arrival.PendingArrival) (image : Slice U8) (m : M
           (absBranch br) ∧ pa.screened = pa.screened := fun br =>
       ⟨⟨rfl, rfl, by rw [hkv, hpath], hl, hp, hL⟩, rfl⟩
     unfold arrival.PendingArrival.impl.postcopy Native.postcopy
-    simp only [lift, bind_ok, hg, Bool.false_eq_true, ↓reduceIte, branch_eq, layout.NativeWire.impl.access,
-      hk, layout.NativeWire.impl.layout, layout.NativeWire.impl.profile]
-    cases pa.extent
+    simp only [usize_to_u64_eq, bind_ok, hg, Bool.false_eq_true, ↓reduceIte, branch_eq,
+      layout.NativeWire.impl.access, hk, layout.NativeWire.impl.layout, layout.NativeWire.impl.profile]
+    cases hext : pa.extent
     · exact ⟨.Ok ⟨image, .Value, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
-        by simp only [withRetry, bind_ok, absAdmitted, Native.AdmittedExtent.branch,
-          concBranch, Bool.false_eq_true, ↓reduceIte],
-        fun h => absurd hL h, fun _ => hrel .Value⟩
-    · exact ⟨.Ok ⟨image, .HeaderOnly, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
-        by simp only [withRetry, bind_ok, absAdmitted, Native.AdmittedExtent.branch,
-          concBranch, Bool.false_eq_true, ↓reduceIte],
-        fun h => absurd hL h, fun _ => hrel .HeaderOnly⟩
-    · simp only [absAdmitted]
-      cases hB : Native.AdmittedExtent.branch .tie (oct image)
-      · simp only [concBranch, hvi, bind_ok, and_self, ↓reduceIte]
-        cases vi <;> cases hV : valueIdentity m a f <;> simp only [hV, ExRel] at hviR
-        · exact ⟨.Ok ⟨image, .Value, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
-            by simp only [withRetry, bind_ok, absAdmitted, Native.AdmittedExtent.branch,
-              concBranch, Bool.false_eq_true, ↓reduceIte],
-            fun h => absurd hL h, fun _ => hrel .Value⟩
-        · exact ⟨.Err _, rfl, fun h => absurd hL h, fun _ => hviR⟩
-      · exact ⟨.Ok ⟨image, .HeaderOnly, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
-          by simp only [withRetry, bind_ok, absAdmitted, Native.AdmittedExtent.branch,
-            concBranch, Bool.false_eq_true, ↓reduceIte],
-          fun h => absurd hL h, fun _ => by simpa [absBranch] using hrel .HeaderOnly⟩
+        by simp [withRetry], fun h => absurd hL h, by simp, fun _ _ => hrel .Value⟩
+    · by_cases hshort : image.length < 48
+      · simp only [hshort, ↓reduceIte]
+        exact ⟨.Err .Length, rfl, fun h => absurd hL h, fun _ _ => rfl,
+          fun _ h48 => absurd (h48 (Or.inl trivial)) (by rw [oct_length]; omega)⟩
+      · simp only [hshort, ↓reduceIte]
+        exact ⟨.Ok ⟨image, .HeaderOnly, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
+          by simp [withRetry], fun h => absurd hL h,
+          fun _ hlt => absurd hlt (by rw [oct_length]; omega),
+          fun _ _ => by simpa [absAdmitted, absBranch, Native.AdmittedExtent.branch] using hrel .HeaderOnly⟩
+    · by_cases hshort : image.length < 48
+      · simp only [hshort, ↓reduceIte]
+        exact ⟨.Err .Length, rfl, fun h => absurd hL h, fun _ _ => rfl,
+          fun _ h48 => absurd (h48 (Or.inr trivial)) (by rw [oct_length]; omega)⟩
+      · simp only [hshort, ↓reduceIte, absAdmitted]
+        cases hB : Native.AdmittedExtent.branch .tie (oct image)
+        · simp only [concBranch, hvi, bind_ok, and_self, ↓reduceIte]
+          cases vi <;> cases hV : valueIdentity m a f <;> simp only [hV, ExRel] at hvi'
+          · exact ⟨.Ok ⟨image, .Value, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
+              by simp [withRetry], fun h => absurd hL h,
+              fun _ hlt => absurd hlt (by rw [oct_length]; omega),
+              fun _ _ => hrel .Value⟩
+          · exact ⟨.Err _, rfl, fun h => absurd hL h,
+              fun _ hlt => absurd hlt (by rw [oct_length]; omega),
+              fun _ _ => hvi'⟩
+        · exact ⟨.Ok ⟨image, .HeaderOnly, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
+            by simp [concBranch, withRetry], fun h => absurd hL h,
+            fun _ hlt => absurd hlt (by rw [oct_length]; omega),
+            fun _ _ => by simpa [absBranch] using hrel .HeaderOnly⟩
   · have hg : (UScalar.cast UScalarTy.U64 (Slice.len image) != pa.frame.payload_len) = true := by
       simp only [bne_iff_ne, ne_eq]; intro e; apply hL; rw [← hlen, e, hpl]
-    refine ⟨.Err .Length, ?_, fun _ => rfl, fun h => absurd h hL⟩
+    refine ⟨.Err .Length, ?_, fun _ => rfl, fun _ _ => rfl, fun h _ => absurd h hL⟩
     unfold arrival.PendingArrival.impl.postcopy
-    simp only [lift, bind_ok, hg, ↓reduceIte, withRetry]
+    simp only [usize_to_u64_eq, bind_ok, hg, ↓reduceIte, withRetry]
 
-/-- `precopy` then `postcopy`: the pinned `Native.preflight` when the payload is the frame's own
-image, and a refusal whenever its length is not exactly the declared one. Unscreened arrivals carry
-`screened = false`. -/
+private theorem admission_ok_facts {m : Mode} {a : Agreement} {f : Frame} {x : Native.AdmittedExtent}
+    (had : admission m a f = .ok x) :
+    storageOK a f = true ∧ permitted a.path a f = true ∧
+      admittedExtent m a f.packet.bytes.length = some x := by
+  unfold admission at had
+  by_cases h0 : header m = 0 <;> simp only [h0, ↓reduceIte] at had
+  · by_cases hp : f.packet.present = true <;> by_cases he : f.packet.encoding = a.encoding <;>
+    by_cases hs : storageOK a f = true <;> by_cases hpm : permitted a.path a f = true <;>
+      simp [hp, he, hs, hpm, throw, Pure.pure, Except.pure, Bind.bind, Except.bind] at had
+    cases hA : admittedExtent m a f.packet.bytes.length with
+    | none => simp [hA] at had
+    | some y =>
+      simp only [hA] at had
+      cases y with
+      | value =>
+        simp only [↓reduceIte] at had
+        cases hV : valueIdentity m a f with
+        | error e => simp [hV] at had
+        | ok u => simp [hV] at had; subst had; exact ⟨hs, hpm, rfl⟩
+      | header => cases had; exact ⟨hs, hpm, rfl⟩
+      | tie => cases had; exact ⟨hs, hpm, rfl⟩
+  · by_cases hs : storageOK a f = true <;> by_cases hpm : permitted a.path a f = true <;>
+      simp [hs, hpm, throw, Pure.pure, Except.pure, Bind.bind, Except.bind] at had
+    cases hA : admittedExtent m a f.packet.bytes.length with
+    | none => simp [hA] at had
+    | some y =>
+      simp only [hA] at had
+      cases y with
+      | value =>
+        simp only [↓reduceIte] at had
+        cases hV : valueIdentity m a f with
+        | error e => simp [hV] at had
+        | ok u => simp [hV] at had; subst had; exact ⟨hs, hpm, rfl⟩
+      | header => cases had; exact ⟨hs, hpm, rfl⟩
+      | tie => cases had; exact ⟨hs, hpm, rfl⟩
+
+private theorem admitted_tie_or_header_len48 {m : Mode} {a : Agreement} {f : Frame}
+    {x : Native.AdmittedExtent}
+    (had : admission m a f = .ok x) (hx : x = .header ∨ x = .tie) :
+    f.packet.bytes.length = 48 := by
+  obtain ⟨_, _, hA⟩ := admission_ok_facts had
+  have hc := admittedExtent_cases hA
+  rcases hx with rfl | rfl
+  · exact hc.2.1 rfl
+  · exact (hc.2.2 rfl).2
+
+private theorem admission_ok_inner_le {m : Mode} {a : Agreement} {f : Frame}
+    {x : Native.AdmittedExtent} (hrng : RangeSafe a f) (had : admission m a f = .ok x)
+    (hx : x = .tie) :
+    judgedAddress a f + offset a (header m) ≤ U64.max := by
+  subst hx
+  obtain ⟨hst, hpm, hA⟩ := admission_ok_facts had
+  exact inner_addr_le_of_admitted hrng hst hpm ((admittedExtent_cases hA).2.2 rfl).1
+
+private theorem postcopy_from_precopy {pa : arrival.PendingArrival} {payload : Slice U8}
+    {m : Mode} {a : Agreement} {f : Frame} {x : Native.AdmittedExtent}
+    (hw : WireOf pa.wire m a) (hf : FrameOf pa.frame f)
+    (hwr : WriterOf pa.wire.writer.fingerprint a pa.frame.writer f.writer)
+    (hrng : RangeSafe a f) (had : admission m a f = .ok x) (hext : absAdmitted pa.extent = x) :
+    ∃ q, arrival.PendingArrival.impl.postcopy pa payload = ok (withRetry pa q) ∧
+      ((oct payload).length ≠ f.packet.bytes.length → q = .Err .Length) ∧
+      (f.packet.bytes = oct payload →
+        ExRel (fun y br => ImageRel payload m a f y br ∧ y.screened = pa.screened) q
+          (Native.postcopy m a f x f.packet.bytes)) := by
+  by_cases htie : x = .tie
+  · have hinner := admission_ok_inner_le hrng had htie
+    obtain ⟨q, hq, hbad, _, hgood⟩ := postcopy_refines pa payload m a f hw hf hwr hinner
+    refine ⟨q, hq, hbad, fun hb => ?_⟩
+    have h48 : (pa.extent = .HeaderOnly ∨ pa.extent = .EqualExtent) → 48 ≤ (oct payload).length := by
+      intro _
+      have := admitted_tie_or_header_len48 had (Or.inr htie)
+      rw [← hb]; omega
+    simpa only [hext, hb] using hgood (by rw [hb]) h48
+  · obtain ⟨k, hk, hkv⟩ := key_for_frame_refines pa.frame pa.wire.access_path f hf
+    obtain ⟨hp, hl, _, hpath, _⟩ := hw
+    have hlen : (UScalar.cast UScalarTy.U64 (Slice.len payload)).val = (oct payload).length := by
+      rw [cast_u64_len, oct_length]
+    have hpl := hf.2.2.2.2.1
+    by_cases hL : (oct payload).length = f.packet.bytes.length
+    · have hg : (UScalar.cast UScalarTy.U64 (Slice.len payload) != pa.frame.payload_len) = false := by
+        simp only [bne_eq_false_iff_eq]; apply UScalar.eq_of_val_eq; rw [hlen, hL, hpl]
+      have hrel : ∀ br : profile.AccessBranch,
+          ImageRel payload m a f ⟨payload, br, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩
+            (absBranch br) ∧ pa.screened = pa.screened := fun br =>
+        ⟨⟨rfl, rfl, by rw [hkv, hpath], hl, hp, hL⟩, rfl⟩
+      unfold arrival.PendingArrival.impl.postcopy Native.postcopy
+      simp only [usize_to_u64_eq, bind_ok, hg, Bool.false_eq_true, ↓reduceIte, branch_eq,
+        layout.NativeWire.impl.access, hk, layout.NativeWire.impl.layout, layout.NativeWire.impl.profile]
+      cases hpe : pa.extent
+      · rw [hpe] at hext; subst hext
+        exact ⟨.Ok ⟨payload, .Value, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
+          by simp [withRetry], fun h => absurd hL h, fun _ => hrel .Value⟩
+      · rw [hpe] at hext; subst hext
+        have h48 := admitted_tie_or_header_len48 had (Or.inl rfl)
+        have hnshort : ¬ payload.length < 48 := by rw [← oct_length, hL]; omega
+        simp only [hnshort, ↓reduceIte]
+        exact ⟨.Ok ⟨payload, .HeaderOnly, k, pa.wire.agreed_layout, pa.wire.route_profile, pa.screened⟩,
+          by simp [withRetry], fun h => absurd hL h,
+          fun _ => by simpa [absAdmitted, absBranch, Native.AdmittedExtent.branch] using hrel .HeaderOnly⟩
+      · rw [hpe] at hext; exact absurd hext.symm htie
+    · have hg : (UScalar.cast UScalarTy.U64 (Slice.len payload) != pa.frame.payload_len) = true := by
+        simp only [bne_iff_ne, ne_eq]; intro e; apply hL; rw [← hlen, e, hpl]
+      refine ⟨.Err .Length, ?_, fun _ => rfl, fun hb => absurd (congrArg List.length hb.symm) hL⟩
+      unfold arrival.PendingArrival.impl.postcopy
+      simp only [usize_to_u64_eq, bind_ok, hg, ↓reduceIte, withRetry]
+
+/-- `precopy` then `postcopy`: the live `Native.preflight` when the payload is the frame's own
+image and `RangeSafe a f` holds, and a refusal whenever its length is not exactly the declared one. -/
 theorem preflight_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (payload : Slice U8)
     (m : Mode) (a : Agreement) (f : Frame) (hw : WireOf w m a) (hf : FrameOf rf f)
-    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) :
+    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, layout.NativeWire.impl.preflight w rf payload = ok r ∧
       ((oct payload).length ≠ f.packet.bytes.length → ∃ e, r = .Err e) ∧
       (f.packet.bytes = oct payload → ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = false) r
         (admission m a f >>= fun x => Native.postcopy m a f x f.packet.bytes)) := by
-  obtain ⟨p, hp, hpR⟩ := precopy_admission w rf m a f hw hf hwr
+  obtain ⟨p, hp, hpR⟩ := precopy_admission w rf m a f hw hf hwr hrng
   unfold layout.NativeWire.impl.preflight
   simp only [hp, bind_ok]
   cases p with
   | Ok x =>
     cases hP : admission m a f <;> simp only [hP, ExRel] at hpR
-    obtain ⟨h1, h2, rfl, hsc⟩ := hpR
-    subst h1 h2
-    obtain ⟨q, hq, hbad, hgood⟩ := postcopy_refines x payload m a f hw hf hwr
+    obtain ⟨h1, h2, hext, hsc⟩ := hpR
+    rw [← h1] at hw
+    rw [← h2] at hf
+    rw [← h1, ← h2] at hwr
+    obtain ⟨q, hq, hbad, hgood⟩ := postcopy_from_precopy hw hf hwr hrng hP hext
     refine ⟨q, ?_, fun h => ⟨_, hbad h⟩, fun hb => ?_⟩
     · cases q <;> simp only [hq, withRetry, bind_ok]; rfl
-    rw [hb, hsc] at hgood
-    simpa [hb, Bind.bind, Except.bind] using hgood rfl
+    rw [hsc] at hgood
+    simpa [Bind.bind, Except.bind] using hgood hb
   | Err e =>
     cases hP : admission m a f <;> simp only [hP, ExRel] at hpR
     exact ⟨_, rfl, fun _ => ⟨_, rfl⟩, fun _ => hpR⟩
@@ -805,26 +1004,26 @@ theorem preflight_refines (w : layout.NativeWire) (rf : view.ArrivalFrame) (payl
 /-- Screened `precopy` then `postcopy`: carries `screened = true`. -/
 theorem screened_preflight_refines (sa : arrival.ScreenedArrival) (payload : Slice U8)
     (m : Mode) (a : Agreement) (f : Frame) (hw : WireOf sa.wire m a) (hf : FrameOf sa.frame f)
-    (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) :
+    (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, arrival.ScreenedArrival.impl.preflight sa payload = ok r ∧
       ((oct payload).length ≠ f.packet.bytes.length → ∃ e, r = .Err e) ∧
       (f.packet.bytes = oct payload → ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = true) r
         (admission m a f >>= fun x => Native.postcopy m a f x f.packet.bytes)) := by
-  obtain ⟨p, hp, hpR⟩ := screened_precopy_admission sa m a f hw hf hwr
+  obtain ⟨p, hp, hpR⟩ := screened_precopy_admission sa m a f hw hf hwr hrng
   unfold arrival.ScreenedArrival.impl.preflight
   simp only [hp, bind_ok]
   cases p with
   | Ok x =>
     cases hP : admission m a f <;> simp only [hP, ExRel] at hpR
-    obtain ⟨h1, h2, rfl, hsc⟩ := hpR
+    obtain ⟨h1, h2, hext, hsc⟩ := hpR
     rw [← h1] at hw
     rw [← h2] at hf
     rw [← h1, ← h2] at hwr
-    obtain ⟨q, hq, hbad, hgood⟩ := postcopy_refines x payload m a f hw hf hwr
+    obtain ⟨q, hq, hbad, hgood⟩ := postcopy_from_precopy hw hf hwr hrng hP hext
     refine ⟨q, ?_, fun h => ⟨_, hbad h⟩, fun hb => ?_⟩
     · cases q <;> simp only [hq, withRetry, bind_ok]; rfl
-    rw [hb, hsc] at hgood
-    simpa [hb, Bind.bind, Except.bind] using hgood rfl
+    rw [hsc] at hgood
+    simpa [Bind.bind, Except.bind] using hgood hb
   | Err e =>
     cases hP : admission m a f <;> simp only [hP, ExRel] at hpR
     exact ⟨_, rfl, fun _ => ⟨_, rfl⟩, fun _ => hpR⟩
@@ -887,13 +1086,14 @@ private theorem assessWithAge_preflight_error {m : Mode} {a : Agreement} {f : Fr
       · rename_i heq; exact hinspect (.inr ⟨c.plan, _, heq⟩)
   exact ⟨hout, borrow_loan_none_of_error hout⟩
 
-/-- Common screening and native admission agree across all profiles. Plain issuance
-refines the pinned loan. C2 refuses every protected issuance at the Profile 1 boundary. -/
+/-- Common screening and native admission agree across all profiles against live `Native.borrow`.
+Plain issuance refines the live loan; protected issuance refuses at the Profile 1 boundary. -/
 theorem borrow_pipeline_refines (w : layout.NativeWire) (rf : view.ArrivalFrame)
     (g : arrival.ScreenCheck) (payload : Slice U8)
     (m : Mode) (a : Agreement) (f : Frame) (wait : Wait) (created ttl : Option Nat)
     (hw : WireOf w m a) (hs : setup a (header m) = none) (hf : FrameOf rf f)
     (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer)
+    (hrng : RangeSafe a f)
     (hb : f.packet.bytes = oct payload)
     (hg : ScreenCheckOf g m f wait created ttl) :
     ∃ r_scr, layout.NativeWire.impl.screen w rf g = ok r_scr ∧
@@ -928,7 +1128,7 @@ theorem borrow_pipeline_refines (w : layout.NativeWire) (rf : view.ArrivalFrame)
     obtain ⟨hw_eq, hf_eq, hw_sa, hf_sa, hscr_spec⟩ := hscr
     have hwr_sa : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer := by
       rw [hw_eq, hf_eq]; exact hwr
-    obtain ⟨r_pre, hr_pre, _, hpre_rel⟩ := screened_preflight_refines sa payload m a f hw_sa hf_sa hwr_sa
+    obtain ⟨r_pre, hr_pre, _, hpre_rel⟩ := screened_preflight_refines sa payload m a f hw_sa hf_sa hwr_sa hrng
     refine ⟨r_pre, hr_pre, ?_⟩
     have hpre_eq := hpre_rel hb
     rw [← preflight_eq_admission m a f hs] at hpre_eq

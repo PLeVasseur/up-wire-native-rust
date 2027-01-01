@@ -1,16 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
-import UpWireNativeCoreAllProofs
+import UpWireNativeCore.Headline
 
 /-!
-# Non-vacuity witnesses (A01)
+# Non-Vacuity Witnesses — `UpWireNativeCore.Witness`
 
-Every A01 obligation (`verification/obligations.json`) is applied to concrete extracted values.
-Each witness's proof term is the obligation applied to those arguments. The relational premises
-(`LayoutOf`, `WireOf`, `FrameOf`, `WriterOf`, `SetupOf`, `LeaseOf`, `TxRel`) are proved by `rfl` or
-`decide` on one concrete plain-route agreement `agr0` whose setup passes (`setup agr0 0 = none`),
-one arrival frame `frm0` that the pinned spec admits as a plain Value, and the spec lease that
-`borrow` issues for it, so every premise is inhabited and no obligation is vacuous.
-`check-proofs` checks the shape of each witness in its kernel sweep.
+Applies every headline refinement theorem in `UpWireNativeCore.Headline` (including all fixed
+P0/P1 safety-boundary theorems, derived `PartialEq::eq`, protected setup, protected borrowing,
+and `UPProtocol.Spec.Profile.Wires.Native` bridges) to concrete extracted Rust values and live
+`up-spec-lean4` `v0.12.0` spec fixtures, proving every relational premise (`LayoutOf`, `WireOf`,
+`FrameOf`, `WriterOf`, `SetupOf`, `RangeSafe`, `LeaseOf`, `TxRel`) so no obligation is vacuous.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -43,7 +41,7 @@ theorem setup_agr0 : setup agr0 0 = none := by decide
 
 theorem loan0_some : (borrow .plain agr0 frm0 .idle).loan.isSome = true := by decide
 
-/-- The live lease the pinned spec issues for `frm0`. -/
+/-- The live lease the spec issues for `frm0`. -/
 def lease0 : Lease := ((borrow .plain agr0 frm0 .idle).loan.get loan0_some).2
 
 /-! ## Rust fixtures -/
@@ -77,6 +75,7 @@ def bound0 : lease.DeadlineBound := { limit := 10#u64, observed := some 3#u64 }
 def wait0 : lease.WaitPolicy := .Bounded bound0 (some bound0)
 def payload8 : Slice U8 := Slice.from (List.replicate 8 0#u8) (by scalar_tac)
 def header48 : Slice U8 := Slice.from (List.replicate 48 0#u8) (by scalar_tac)
+def emptySlice : Slice U8 := Slice.from ([] : List U8) (by scalar_tac)
 def spans0 : Slice layout.FieldSpan := Slice.from [{ offset := 0#u32, size := 8#u32 }] (by scalar_tac)
 def stage0 : lease.StagingBuffer := { header_image := Array.make 48#usize (List.replicate 48 0#u8) (by simp) }
 def plan0 : copy_plan.CopyPlan := { staged := none, witnessed_len := none }
@@ -101,36 +100,42 @@ theorem writerOf0 : WriterOf wire0.writer.fingerprint agr0 rf0.writer frm0.write
   ⟨⟨fun _ => rfl, fun _ => rfl⟩, rfl, rfl⟩
 theorem writerOfEv0 : WriterOf wire0.writer.fingerprint agr0 (some ev0) (some writer0) :=
   ⟨⟨fun _ => rfl, fun _ => rfl⟩, rfl, rfl⟩
+theorem rangeSafe0 : RangeSafe agr0 frm0 := by
+  refine ⟨?_, ?_⟩ <;> simp [agr0, frm0, u64_max_eq]
+theorem innerAddr0 : judgedAddress agr0 frm0 + offset agr0 (header .plain) ≤ U64.max := by
+  simp [judgedAddress, agr0, offset, header, ident0, u64_max_eq]
 theorem setupOf0 : SetupOf .v1 setup0 .plain agr0 := by
-  refine ⟨ceiling_v1.symm, rfl, layoutOf0, ?_, rfl, ⟨rfl, rfl⟩, rfl, rfl, by decide, rfl, rfl, rfl⟩
-  exact ⟨fun _ => rfl, fun _ => rfl⟩
+  refine ⟨ceiling_v1.symm, rfl, layoutOf0, ⟨fun _ => rfl, fun _ => rfl⟩, rfl, ⟨rfl, rfl⟩, rfl, rfl,
+    ?_, by decide, rfl, rfl, rfl⟩
+  simp [setup0, accessEv0, path0, prep0, u64_max_eq]
 theorem arrivalOf0 : ArrivalOf arrival0 .plain agr0 frm0 := ⟨rfl, layoutOf0, rfl, rfl⟩
 theorem preflight0_ok : Native.preflight .plain agr0 frm0 = .ok .value := by decide
 theorem screenedSpec0 : ScreenedSpec .plain agr0 frm0 .idle none none := ⟨.inl rfl, rfl⟩
 theorem screenCheckOf0 : ScreenCheckOf screenCheck0 .plain frm0 .idle none none := ⟨rfl, trivial⟩
+
 /-- The wire that the crate builds from `setup0`, chosen from its proved setup result. -/
 theorem setup0_ok : ∃ w, layout.NativeWire.impl.setup setup0 = ok (.Ok w) := by
-  obtain ⟨e, he, _⟩ := outer_extent .Plain layout0
-  have hid := identifier_refused_eq 0#u32 61441#u16 .Unselected agr0.deployment ⟨rfl, rfl⟩
-  have hel := access_is_eligible_refines path0 layout0 0#u32 none agr0 layoutOf0 rfl rfl
-  have hv : eligiblePath agr0 (0#u32).val = true := by decide
-  rw [hv] at hel
-  have he' : layout.NativeLayout.impl.extent layout0 0#u32 = ok e := he
-  refine ⟨⟨layout0, .Plain, ceil0, 61441#u16, path0, none, writerReq0⟩, ?_⟩
-  simp [layout.NativeWire.impl.setup, setup0, layoutEv0, encodingEv0, accessEv0, header_len_eq, hdrU, he',
-    lift, is_supported_header_eq, supportedHeader, layout.NativeLayout.impl.alignment, hid, hel]
-  simp [layout0]
+  obtain ⟨r, hr, h, _⟩ := native_wire_setup_refines .v1 setup0 .plain agr0 setupOf0
+  cases r with
+  | Ok w => exact ⟨w, hr⟩
+  | Err e =>
+    obtain ⟨issue, hsome, _⟩ := h
+    exact absurd (setup_agr0.symm.trans hsome) (by intro hc; cases hc)
+
 /-- The pending arrival that the crate builds for `rf0`. -/
 theorem precopy0_ok : ∃ pa, layout.NativeWire.impl.precopy wire0 rf0 = ok (.Ok pa) := by
-  obtain ⟨r, hr, _, h⟩ := native_wire_precopy_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0
+  obtain ⟨r, hr, _, h⟩ :=
+    native_wire_precopy_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0
   have h := h setup_agr0
   have hp : Native.precopy .plain agr0 frm0 = .ok .value := by rfl
   rw [hp] at h
   cases r with
   | Ok pa => exact ⟨pa, hr⟩
   | Err e => exact absurd h (by simp [ExRel])
+
 theorem leaseOf0 : LeaseOf nlease0 lease0 := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> decide
+
 /-- The extent `layout0` computes at `H = 0`, chosen from its proved `native_layout_extent_refines`
 result (offset 0, outer length 8). -/
 noncomputable def extentOf0 : layout.LayoutExtent :=
@@ -144,123 +149,119 @@ theorem part0 : (layoutPartition agr0 (header .plain)).isSome := by
     Option.bind, offset, extent]
   decide
 
-/-! ## Witnesses -/
+/-! ## Core headline witnesses -/
 
-theorem access_branch_clone_w : type_of% (access_branch_clone_anchored .Value) :=
-  access_branch_clone_anchored .Value
-theorem access_branch_eq_w : type_of% (access_branch_eq_anchored .Value .HeaderOnly) :=
-  access_branch_eq_anchored .Value .HeaderOnly
-theorem access_path_clone_w : type_of% (access_path_clone_anchored path0) :=
-  access_path_clone_anchored path0
-theorem access_path_is_eligible_w : type_of% (access_path_is_eligible_refines path0 layout0 0#u32 none agr0 layoutOf0 rfl rfl) :=
+theorem access_branch_eq_w : type_of% (access_branch_eq_refines .Value .HeaderOnly) :=
+  access_branch_eq_refines .Value .HeaderOnly
+theorem access_path_is_eligible_w :
+    type_of% (access_path_is_eligible_refines path0 layout0 0#u32 none agr0 layoutOf0 rfl rfl) :=
   access_path_is_eligible_refines path0 layout0 0#u32 none agr0 layoutOf0 rfl rfl
-theorem access_path_judged_address_w : type_of% (access_path_judged_address_refines path0 rf0 agr0 frm0 rfl frameOf0) :=
+theorem access_path_judged_address_w :
+    type_of% (access_path_judged_address_refines path0 rf0 agr0 frm0 rfl frameOf0) :=
   access_path_judged_address_refines path0 rf0 agr0 frm0 rfl frameOf0
-theorem access_path_permits_w : type_of% (access_path_permits_refines path0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0) :=
+theorem access_path_permits_w :
+    type_of% (access_path_permits_refines path0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0) :=
   access_path_permits_refines path0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0
 theorem admitted_extent_branch_w : type_of% (admitted_extent_branch_refines .EqualExtent header48) :=
   admitted_extent_branch_refines .EqualExtent header48
-theorem admitted_extent_clone_w : type_of% (admitted_extent_clone_anchored .Value) :=
-  admitted_extent_clone_anchored .Value
-theorem admitted_extent_eq_w : type_of% (admitted_extent_eq_anchored .Value .EqualExtent) :=
-  admitted_extent_eq_anchored .Value .EqualExtent
+theorem admitted_extent_branch_truncated_w :
+    profile.AdmittedExtent.impl.branch .EqualExtent emptySlice = ok (.Err .Length) := by
+  obtain ⟨r, hr, h⟩ := admitted_extent_branch_refines .EqualExtent emptySlice
+  cases r with
+  | Err e =>
+    obtain ⟨_, rfl⟩ := h
+    exact hr
+  | Ok br =>
+    have h48 : 48 ≤ (oct emptySlice).length := h.1
+    simp [emptySlice, oct] at h48
+theorem admitted_extent_eq_w : type_of% (admitted_extent_eq_refines .Value .EqualExtent) :=
+  admitted_extent_eq_refines .Value .EqualExtent
 theorem arrival_frame_storage_ok_w : type_of% (arrival_frame_storage_ok_refines rf0 agr0 frm0 frameOf0) :=
   arrival_frame_storage_ok_refines rf0 agr0 frm0 frameOf0
-theorem copy_mechanism_clone_w : type_of% (copy_mechanism_clone_anchored .RaceFree) :=
-  copy_mechanism_clone_anchored .RaceFree
-theorem copy_plan_clone_w : type_of% (copy_plan_clone_anchored plan0) :=
-  copy_plan_clone_anchored plan0
-theorem copy_plan_copied_payload_bytes_w : type_of% (copy_plan_copied_payload_bytes_refines plan0 (m := .plain) (a := agr0) (f := frm0) report0 none rfl rfl) :=
+theorem copy_plan_copied_payload_bytes_w :
+    type_of% (copy_plan_copied_payload_bytes_refines plan0 (m := .plain) (a := agr0) (f := frm0) report0 none rfl rfl) :=
   copy_plan_copied_payload_bytes_refines plan0 (m := .plain) (a := agr0) (f := frm0) report0 none rfl rfl
-theorem copy_plan_record_w : type_of% (copy_plan_record_anchored (some .Value) (some 8#u64)) :=
-  copy_plan_record_anchored (some .Value) (some 8#u64)
-theorem copy_plan_staged_header_bytes_w : type_of% (copy_plan_staged_header_bytes_refines plan0 (m := .plain) (a := agr0) (f := frm0) report0 none rfl rfl) :=
+theorem copy_plan_record_w : type_of% (copy_plan_record_refines (some .Value) (some 8#u64)) :=
+  copy_plan_record_refines (some .Value) (some 8#u64)
+theorem copy_plan_staged_header_bytes_w :
+    type_of% (copy_plan_staged_header_bytes_refines plan0 (m := .plain) (a := agr0) (f := frm0) report0 none rfl rfl) :=
   copy_plan_staged_header_bytes_refines plan0 (m := .plain) (a := agr0) (f := frm0) report0 none rfl rfl
-theorem copy_preparation_clone_w : type_of% (copy_preparation_clone_anchored prep0) :=
-  copy_preparation_clone_anchored prep0
-theorem copy_preparation_is_eligible_w : type_of% (copy_preparation_is_eligible_refines prep0 layout0 0#u32 none agr0 layoutOf0 rfl rfl) :=
+theorem copy_preparation_is_eligible_w :
+    type_of% (copy_preparation_is_eligible_refines prep0 layout0 0#u32 none agr0 layoutOf0 rfl rfl) :=
   copy_preparation_is_eligible_refines prep0 layout0 0#u32 none agr0 layoutOf0 rfl rfl
-theorem copy_preparation_permits_w : type_of% (copy_preparation_permits_refines prep0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0) :=
+theorem copy_preparation_permits_w :
+    type_of% (copy_preparation_permits_refines prep0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0) :=
   copy_preparation_permits_refines prep0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0
-theorem copy_service_clone_w : type_of% (copy_service_clone_anchored { reader_level := 2#u32, service_level := 2#u32 }) :=
-  copy_service_clone_anchored { reader_level := 2#u32, service_level := 2#u32 }
-theorem deadline_bound_clone_w : type_of% (deadline_bound_clone_anchored bound0) :=
-  deadline_bound_clone_anchored bound0
 theorem deadline_bound_is_timely_w : type_of% (deadline_bound_is_timely_refines (c := .monotonic) bound0) :=
   deadline_bound_is_timely_refines (c := .monotonic) bound0
-theorem declaration_check_clone_w : type_of% (declaration_check_clone_anchored .Flattened) :=
-  declaration_check_clone_anchored .Flattened
-theorem direct_view_check_clone_w : type_of% (direct_view_check_clone_anchored { peer := peer0, exclusion := .Exclusive }) :=
-  direct_view_check_clone_anchored { peer := peer0, exclusion := .Exclusive }
-theorem direct_view_check_permits_w : type_of% (direct_view_check_permits_refines { peer := peer0, exclusion := .Exclusive } agr0 frm0 rfl) :=
+theorem direct_view_check_permits_w :
+    type_of% (direct_view_check_permits_refines { peer := peer0, exclusion := .Exclusive } agr0 frm0 rfl) :=
   direct_view_check_permits_refines { peer := peer0, exclusion := .Exclusive } agr0 frm0 rfl
-theorem field_span_clone_w : type_of% (field_span_clone_anchored { offset := 0#u32, size := 8#u32 }) :=
-  field_span_clone_anchored { offset := 0#u32, size := 8#u32 }
-theorem layout_agreement_clone_w : type_of% (layout_agreement_clone_anchored .Matching) :=
-  layout_agreement_clone_anchored .Matching
-theorem layout_extent_clone_w : type_of% (layout_extent_clone_anchored extent0) :=
-  layout_extent_clone_anchored extent0
-theorem layout_extent_eq_w : type_of% (layout_extent_eq_anchored extent0 extent0) :=
-  layout_extent_eq_anchored extent0 extent0
-theorem layout_extent_exceeds_ceiling_w : type_of% (layout_extent_exceeds_ceiling_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok ceil0) :=
+theorem layout_extent_eq_w : type_of% (layout_extent_eq_refines extent0 extent0) :=
+  layout_extent_eq_refines extent0 extent0
+theorem layout_extent_exceeds_ceiling_w :
+    type_of% (layout_extent_exceeds_ceiling_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok ceil0) :=
   layout_extent_exceeds_ceiling_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok ceil0
-theorem layout_extent_outer_len_w : type_of% (layout_extent_outer_len_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok) :=
+theorem layout_extent_outer_len_w :
+    type_of% (layout_extent_outer_len_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok) :=
   layout_extent_outer_len_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok
-theorem layout_extent_value_offset_w : type_of% (layout_extent_value_offset_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok) :=
+theorem layout_extent_value_offset_w :
+    type_of% (layout_extent_value_offset_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok) :=
   layout_extent_value_offset_refines layout0 0#u32 agr0 layoutOf0 extentOf0 extent0_ok
 theorem lease_key_backing_w : type_of% (lease_key_backing_refines key0) :=
   lease_key_backing_refines key0
 theorem lease_key_base_w : type_of% (lease_key_base_refines key0) :=
   lease_key_base_refines key0
-theorem lease_key_clone_w : type_of% (lease_key_clone_anchored key0) :=
-  lease_key_clone_anchored key0
-theorem lease_key_eq_w : type_of% (lease_key_eq_anchored key0 key0) :=
-  lease_key_eq_anchored key0 key0
+theorem lease_key_eq_w : type_of% (lease_key_eq_refines key0 key0) :=
+  lease_key_eq_refines key0 key0
 theorem lease_key_for_frame_w : type_of% (lease_key_for_frame_refines rf0 path0 frm0 frameOf0) :=
   lease_key_for_frame_refines rf0 path0 frm0 frameOf0
 theorem lease_key_generation_w : type_of% (lease_key_generation_refines key0) :=
   lease_key_generation_refines key0
-theorem lease_owner_clone_w : type_of% (lease_owner_clone_anchored .Held) :=
-  lease_owner_clone_anchored .Held
-theorem lease_owner_eq_w : type_of% (lease_owner_eq_anchored .Held .Deferred) :=
-  lease_owner_eq_anchored .Held .Deferred
+theorem lease_owner_eq_w : type_of% (lease_owner_eq_refines .Held .Deferred) :=
+  lease_owner_eq_refines .Held .Deferred
 theorem lease_owner_release_w : type_of% (lease_owner_release_refines .Held .Later) :=
   lease_owner_release_refines .Held .Later
-theorem lease_progress_clone_w : type_of% (lease_progress_clone_anchored .Pending) :=
-  lease_progress_clone_anchored .Pending
-theorem lease_progress_eq_w : type_of% (lease_progress_eq_anchored .Pending .Success) :=
-  lease_progress_eq_anchored .Pending .Success
+theorem lease_progress_eq_w : type_of% (lease_progress_eq_refines .Pending .Success) :=
+  lease_progress_eq_refines .Pending .Success
 theorem lease_progress_is_failed_w : type_of% (lease_progress_is_failed_refines .Failed) :=
   lease_progress_is_failed_refines .Failed
-theorem lease_progress_settle_nested_w : type_of% (lease_progress_settle_nested_refines .Pending wait0 .Success) :=
+theorem lease_progress_settle_nested_w :
+    type_of% (lease_progress_settle_nested_refines .Pending wait0 .Success) :=
   lease_progress_settle_nested_refines .Pending wait0 .Success
 theorem lease_progress_settle_w : type_of% (lease_progress_settle_refines .Pending wait0 .Accepted) :=
   lease_progress_settle_refines .Pending wait0 .Accepted
-theorem lease_signal_clone_w : type_of% (lease_signal_clone_anchored .Wake) :=
-  lease_signal_clone_anchored .Wake
 theorem lease_wait_advance_w : type_of% (lease_wait_advance_refines wait0 .Accepted) :=
   lease_wait_advance_refines wait0 .Accepted
-theorem lease_wait_clone_w : type_of% (lease_wait_clone_anchored wait0) :=
-  lease_wait_clone_anchored wait0
 theorem lease_wait_is_live_w : type_of% (lease_wait_is_live_refines wait0) :=
   lease_wait_is_live_refines wait0
 theorem lease_wait_wall_reading_w : type_of% (lease_wait_wall_reading_refines wait0) :=
   lease_wait_wall_reading_refines wait0
 theorem native_layout_alignment_w : type_of% (native_layout_alignment_refines layout0 agr0 layoutOf0) :=
   native_layout_alignment_refines layout0 agr0 layoutOf0
-theorem native_layout_clone_w : type_of% (native_layout_clone_anchored layout0) :=
-  native_layout_clone_anchored layout0
-theorem native_layout_eq_w : type_of% (native_layout_eq_anchored layout0 layout0) :=
-  native_layout_eq_anchored layout0 layout0
+theorem native_layout_eq_w : type_of% (native_layout_eq_refines layout0 layout0) :=
+  native_layout_eq_refines layout0 layout0
 theorem native_layout_extent_w : type_of% (native_layout_extent_refines layout0 0#u32 agr0 layoutOf0) :=
   native_layout_extent_refines layout0 0#u32 agr0 layoutOf0
 theorem native_layout_new_w : type_of% (native_layout_new_refines 8#u32 8#u32) :=
   native_layout_new_refines 8#u32 8#u32
+theorem native_layout_new_non_pow2_w :
+    layout.NativeLayout.impl.new 12#u32 3#u32 = ok (.Err .Layout) := by
+  obtain ⟨r, hr, h⟩ := native_layout_new_refines 12#u32 3#u32
+  cases r with
+  | Ok l =>
+    have hpow : (3 &&& (3 - 1)) = 0 := h.2.1
+    exact absurd hpow (by decide)
+  | Err e =>
+    cases e <;> simp [absCause] at h
+    exact hr
 theorem native_layout_size_w : type_of% (native_layout_size_refines layout0 agr0 layoutOf0) :=
   native_layout_size_refines layout0 agr0 layoutOf0
-theorem native_layout_spans_ordered_w : type_of% (native_layout_spans_ordered_refines layout0 spans0 agr0 layoutOf0) :=
+theorem native_layout_spans_ordered_w :
+    type_of% (native_layout_spans_ordered_refines layout0 spans0 agr0 layoutOf0) :=
   native_layout_spans_ordered_refines layout0 spans0 agr0 layoutOf0
-theorem native_layout_value_offset_w : type_of% (native_layout_value_offset_refines layout0 0#u32 agr0 layoutOf0) :=
+theorem native_layout_value_offset_w :
+    type_of% (native_layout_value_offset_refines layout0 0#u32 agr0 layoutOf0) :=
   native_layout_value_offset_refines layout0 0#u32 agr0 layoutOf0
 theorem native_lease_header_len_w : type_of% (native_lease_header_len_refines nlease0 lease0 leaseOf0) :=
   native_lease_header_len_refines nlease0 lease0 leaseOf0
@@ -269,63 +270,206 @@ theorem native_lease_issue_plain_w :
       arrivalOf0 rfl preflight0_ok rfl screenedSpec0) :=
   native_lease_issue_plain_refines arrival0 agr0 frm0 .idle none none
     arrivalOf0 rfl preflight0_ok rfl screenedSpec0
-
 theorem native_borrow_plain_w :
     type_of% (native_borrow_pipeline_refines wire0 rf0 screenCheck0 payload8 .plain agr0 frm0
-      .idle none none wireOf0 setup_agr0 frameOf0 writerOf0 rfl screenCheckOf0) :=
+      .idle none none wireOf0 setup_agr0 frameOf0 writerOf0 rangeSafe0 rfl screenCheckOf0) :=
   native_borrow_pipeline_refines wire0 rf0 screenCheck0 payload8 .plain agr0 frm0
-    .idle none none wireOf0 setup_agr0 frameOf0 writerOf0 rfl screenCheckOf0
-
+    .idle none none wireOf0 setup_agr0 frameOf0 writerOf0 rangeSafe0 rfl screenCheckOf0
 theorem native_lease_key_w : type_of% (native_lease_key_refines nlease0 lease0 leaseOf0) :=
   native_lease_key_refines nlease0 lease0 leaseOf0
 theorem native_lease_layout_w : type_of% (native_lease_layout_refines nlease0 lease0 leaseOf0) :=
   native_lease_layout_refines nlease0 lease0 leaseOf0
 theorem native_lease_owner_w : type_of% (native_lease_owner_refines nlease0 lease0 leaseOf0) :=
   native_lease_owner_refines nlease0 lease0 leaseOf0
-theorem native_lease_release_w : type_of% (native_lease_release_refines nlease0 .Immediate lease0 leaseOf0) :=
+theorem native_lease_release_w :
+    type_of% (native_lease_release_refines nlease0 .Immediate lease0 leaseOf0) :=
   native_lease_release_refines nlease0 .Immediate lease0 leaseOf0
-theorem native_profile_admitted_extent_w : type_of% (native_profile_admitted_extent_refines .Plain layout0 8#u64 .plain agr0 rfl layoutOf0) :=
+theorem native_profile_admitted_extent_w :
+    type_of% (native_profile_admitted_extent_refines .Plain layout0 8#u64 .plain agr0 rfl layoutOf0) :=
   native_profile_admitted_extent_refines .Plain layout0 8#u64 .plain agr0 rfl layoutOf0
-theorem native_profile_clone_w : type_of% (native_profile_clone_anchored .Plain) :=
-  native_profile_clone_anchored .Plain
 theorem native_profile_event_ok_w : type_of% (native_profile_event_ok_refines .Plain wait0 .plain rfl) :=
   native_profile_event_ok_refines .Plain wait0 .plain rfl
 theorem native_profile_header_len_w : type_of% (native_profile_header_len_refines .Plain .plain rfl) :=
   native_profile_header_len_refines .Plain .plain rfl
-theorem native_profile_is_supported_header_w : type_of% (native_profile_is_supported_header_refines 48#u64) :=
+theorem native_profile_is_supported_header_w :
+    type_of% (native_profile_is_supported_header_refines 48#u64) :=
   native_profile_is_supported_header_refines 48#u64
-theorem native_profile_select_w : type_of% (native_profile_select_refines .Plain layout0 payload8 .plain agr0 rfl layoutOf0) :=
+theorem native_profile_select_w :
+    type_of% (native_profile_select_refines .Plain layout0 payload8 .plain agr0 rfl layoutOf0) :=
   native_profile_select_refines .Plain layout0 payload8 .plain agr0 rfl layoutOf0
-theorem native_profile_select_response_w : type_of% (native_profile_select_response_refines 48#u64 header48) :=
+theorem native_profile_select_response_w :
+    type_of% (native_profile_select_response_refines 48#u64 header48) :=
   native_profile_select_response_refines 48#u64 header48
-theorem native_profile_write_branch_w : type_of% (native_profile_write_branch_refines .Plain payload8 .plain rfl) :=
+theorem native_profile_write_branch_w :
+    type_of% (native_profile_write_branch_refines .Plain payload8 .plain rfl) :=
   native_profile_write_branch_refines .Plain payload8 .plain rfl
-theorem native_profile_write_extent_w : type_of% (native_profile_write_extent_refines .Plain layout0 .Value .plain agr0 rfl layoutOf0) :=
+theorem native_profile_write_extent_w :
+    type_of% (native_profile_write_extent_refines .Plain layout0 .Value .plain agr0 rfl layoutOf0) :=
   native_profile_write_extent_refines .Plain layout0 .Value .plain agr0 rfl layoutOf0
 theorem native_wire_access_w : type_of% (native_wire_access_refines wire0 .plain agr0 wireOf0) :=
   native_wire_access_refines wire0 .plain agr0 wireOf0
 theorem native_wire_encoding_id_w : type_of% (native_wire_encoding_id_refines wire0 .plain agr0 wireOf0) :=
   native_wire_encoding_id_refines wire0 .plain agr0 wireOf0
-theorem native_wire_error_clone_w : type_of% (native_wire_error_clone_anchored .Storage) :=
-  native_wire_error_clone_anchored .Storage
-theorem native_wire_error_eq_w : type_of% (native_wire_error_eq_anchored .Storage .Writer) :=
-  native_wire_error_eq_anchored .Storage .Writer
+theorem native_wire_error_eq_w : type_of% (native_wire_error_eq_refines .Storage .Writer) :=
+  native_wire_error_eq_refines .Storage .Writer
 theorem native_wire_layout_w : type_of% (native_wire_layout_refines wire0 .plain agr0 wireOf0) :=
   native_wire_layout_refines wire0 .plain agr0 wireOf0
-theorem native_wire_matches_writer_w : type_of% (native_wire_matches_writer_refines wire0 ev0 .plain agr0 writer0 wireOf0 writerOfEv0) :=
+theorem native_wire_matches_writer_w :
+    type_of% (native_wire_matches_writer_refines wire0 ev0 .plain agr0 writer0 wireOf0 writerOfEv0) :=
   native_wire_matches_writer_refines wire0 ev0 .plain agr0 writer0 wireOf0 writerOfEv0
-theorem native_wire_precopy_w : type_of% (native_wire_precopy_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0) :=
-  native_wire_precopy_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0
-theorem native_wire_preflight_w : type_of% (native_wire_preflight_refines wire0 rf0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0) :=
-  native_wire_preflight_refines wire0 rf0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0
+theorem native_wire_precopy_w :
+    type_of% (native_wire_precopy_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0) :=
+  native_wire_precopy_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0
+theorem native_wire_preflight_w :
+    type_of% (native_wire_preflight_refines wire0 rf0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0) :=
+  native_wire_preflight_refines wire0 rf0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0
 theorem native_wire_profile_w : type_of% (native_wire_profile_refines wire0 .plain agr0 wireOf0) :=
   native_wire_profile_refines wire0 .plain agr0 wireOf0
 theorem native_wire_setup_w : type_of% (native_wire_setup_refines .v1 setup0 .plain agr0 setupOf0) :=
   native_wire_setup_refines .v1 setup0 .plain agr0 setupOf0
+theorem native_wire_value_identity_w :
+    type_of% (native_wire_value_identity_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0) :=
+  native_wire_value_identity_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0
+theorem peer_compatibility_is_eligible_w : type_of% (peer_compatibility_is_eligible_refines peer0) :=
+  peer_compatibility_is_eligible_refines peer0
+theorem scalar_kind_width_w : type_of% (scalar_kind_width_refines .F64) :=
+  scalar_kind_width_refines .F64
+theorem staging_buffer_image_w : type_of% (staging_buffer_image_refines stage0) :=
+  staging_buffer_image_refines stage0
+theorem staging_buffer_select_branch_w : type_of% (staging_buffer_select_branch_refines stage0) :=
+  staging_buffer_select_branch_refines stage0
+theorem staging_buffer_stage_w : type_of% (staging_buffer_stage_refines header48) :=
+  staging_buffer_stage_refines header48
+theorem transmit_path_forwarding_ok_w :
+    type_of% (transmit_path_forwarding_ok_refines (.Forwarding 64#u64 8#u64 .RaceFree) layout0 0#u32 agr0 layoutOf0) :=
+  transmit_path_forwarding_ok_refines (.Forwarding 64#u64 8#u64 .RaceFree) layout0 0#u32 agr0 layoutOf0
+theorem transmit_state_abandon_w : type_of% (transmit_state_abandon_refines .Pending .pending rfl) :=
+  transmit_state_abandon_refines .Pending .pending rfl
+theorem transmit_state_grant_w :
+    type_of% (transmit_state_grant_refines .Pending wire0 .Owned .pending .plain agr0 rfl wireOf0) :=
+  transmit_state_grant_refines .Pending wire0 .Owned .pending .plain agr0 rfl wireOf0
+theorem transmit_state_write_once_w :
+    type_of% (transmit_state_write_once_refines (.Granted .Owned 8#u64) wire0 payload8 (.granted .owned 8)
+      .plain agr0 rfl wireOf0 (by decide) part0) :=
+  transmit_state_write_once_refines (.Granted .Owned 8#u64) wire0 payload8 (.granted .owned 8)
+    .plain agr0 rfl wireOf0 (by decide) part0
+theorem transmit_state_transmit_w : type_of% (transmit_state_transmit_refines (.Sent 1#u8) (.sent 1) rfl) :=
+  transmit_state_transmit_refines (.Sent 1#u8) (.sent 1) rfl
+theorem verified_shape_exposes_value_w : type_of% (verified_shape_exposes_value_refines .TopicValue) :=
+  verified_shape_exposes_value_refines .TopicValue
+theorem pending_arrival_postcopy_w :
+    type_of% (pending_arrival_postcopy_refines pending0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 innerAddr0) :=
+  pending_arrival_postcopy_refines pending0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 innerAddr0
+theorem pending_arrival_extent_w :
+    type_of% (pending_arrival_extent_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0
+      setup_agr0 (Classical.choose precopy0_ok) (Classical.choose_spec precopy0_ok)) :=
+  pending_arrival_extent_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0
+    setup_agr0 (Classical.choose precopy0_ok) (Classical.choose_spec precopy0_ok)
+theorem native_wire_ceiling_w :
+    type_of% (native_wire_ceiling_refines (Classical.choose setup0_ok) .v1 setup0 .plain agr0 setupOf0
+      (Classical.choose_spec setup0_ok)) :=
+  native_wire_ceiling_refines (Classical.choose setup0_ok) .v1 setup0 .plain agr0 setupOf0
+    (Classical.choose_spec setup0_ok)
+theorem admitted_arrival_image_w : type_of% (admitted_arrival_image_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
+  admitted_arrival_image_refines arrival0 .plain agr0 frm0 arrivalOf0
+theorem admitted_arrival_branch_w :
+    type_of% (admitted_arrival_branch_refines arrival0 payload8 .plain agr0 frm0 .value ⟨rfl, rfl, arrivalOf0⟩) :=
+  admitted_arrival_branch_refines arrival0 payload8 .plain agr0 frm0 .value ⟨rfl, rfl, arrivalOf0⟩
+theorem admitted_arrival_key_w : type_of% (admitted_arrival_key_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
+  admitted_arrival_key_refines arrival0 .plain agr0 frm0 arrivalOf0
+theorem admitted_arrival_layout_w :
+    type_of% (admitted_arrival_layout_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
+  admitted_arrival_layout_refines arrival0 .plain agr0 frm0 arrivalOf0
+theorem admitted_arrival_header_len_w :
+    type_of% (admitted_arrival_header_len_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
+  admitted_arrival_header_len_refines arrival0 .plain agr0 frm0 arrivalOf0
+theorem extent_ceiling_new_w : type_of% (extent_ceiling_new_refines 65536#u32) :=
+  extent_ceiling_new_refines 65536#u32
+theorem extent_ceiling_try_from_u64_w : type_of% (extent_ceiling_try_from_u64_refines 4294967296#u64) :=
+  extent_ceiling_try_from_u64_refines 4294967296#u64
+theorem extent_ceiling_octets_w : type_of% (extent_ceiling_octets_refines ceil0) :=
+  extent_ceiling_octets_refines ceil0
+theorem native_wire_screen_w :
+    type_of% (native_wire_screen_refines wire0 rf0 screenCheck0 .plain agr0 frm0 .idle none none
+      wireOf0 frameOf0 screenCheckOf0) :=
+  native_wire_screen_refines wire0 rf0 screenCheck0 .plain agr0 frm0 .idle none none
+    wireOf0 frameOf0 screenCheckOf0
+theorem screened_arrival_precopy_w :
+    type_of% (screened_arrival_precopy_refines screened0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0) :=
+  screened_arrival_precopy_refines screened0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0
+theorem screened_arrival_preflight_w :
+    type_of% (screened_arrival_preflight_refines screened0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0) :=
+  screened_arrival_preflight_refines screened0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 rangeSafe0
+theorem pending_arrival_is_screened_w :
+    type_of% (pending_arrival_is_screened_refines pending0 .plain agr0 frm0 (fun _ => .inl rfl)) :=
+  pending_arrival_is_screened_refines pending0 .plain agr0 frm0 (fun _ => .inl rfl)
+theorem admitted_arrival_profile_w :
+    type_of% (admitted_arrival_profile_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
+  admitted_arrival_profile_refines arrival0 .plain agr0 frm0 arrivalOf0
+theorem admitted_arrival_is_screened_w :
+    type_of% (admitted_arrival_is_screened_refines arrival0 .plain agr0 frm0 (fun _ => .inl rfl)) :=
+  admitted_arrival_is_screened_refines arrival0 .plain agr0 frm0 (fun _ => .inl rfl)
+
+/-! ## `UPProtocol.Spec.Profile.Wires.Native` and overflow-refusal witnesses -/
+
+def profileCtx64 : UPProtocol.Profile.Wires.Native.ProfileContext :=
+  { record := { profile := UPProtocol.Profile.Wires.Native.profileName, identifier := 61441 },
+    domain := .rustOnly,
+    ports := { readerLevel := 2, writerLevel := some 2, serviceLevel := 2,
+               direction := some .oneWay, demandsZeroCopy := false },
+    addressLimit := 2 ^ 64,
+    peerWriter := some writer0 }
+
+def profileCtxU64Max : UPProtocol.Profile.Wires.Native.ProfileContext :=
+  { profileCtx64 with addressLimit := U64.max }
+
+theorem profile_legal_access_ok_w :
+    UPProtocol.Profile.Wires.Native.legalAccessOK profileCtx64 agr0 frm0 = true := by
+  have hst : view.ArrivalFrame.impl.storage_ok rf0 = ok true := by
+    rw [storage_ok_refines rf0 agr0 frm0 frameOf0]
+    have h1 : storageOK agr0 frm0 = true := by decide
+    rw [h1, decide_eq_true rangeSafe0.1]; rfl
+  have hpm : view.AccessPath.impl.permits path0 layout0 rf0 none = ok true := by
+    rw [access_permits_refines path0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0]
+    have h1 : permitted (absPath path0) agr0 frm0 = true := by decide
+    have h2 : prep0.destination.val + prep0.capacity.val ≤ U64.max := rangeSafe0.2
+    rw [h1]
+    simp only [path0, Bool.true_and]
+    rw [decide_eq_true ⟨h2, rangeSafe0.1⟩]
+  exact profile_legal_access_ok_refines profileCtx64 path0 layout0 rf0 none agr0 frm0
+    rfl rfl layoutOf0 rfl rfl frameOf0 hst hpm
+
+def prepWrap : copy_plan.CopyPreparation :=
+  { destination := 18446744073709551608#u64, capacity := 16#u64,
+    reservation := .Reserved, mechanism := .RaceFree }
+
+def agrWrap : Agreement :=
+  { agr0 with path := absPath (.PrivateCopy prepWrap) }
+
+theorem copy_wrap_refused_profile_path_checks_w :
+    copy_plan.CopyPreparation.impl.is_eligible prepWrap layout0 0#u32 none = ok false ∧
+      UPProtocol.Profile.Wires.Native.pathChecks profileCtxU64Max agrWrap 0 =
+        some (.addressRange U64.max) :=
+  copy_wrap_refused_profile_path_checks profileCtxU64Max prepWrap layout0 0#u32 none agrWrap
+    rfl layoutOf0 rfl rfl rfl rfl (by decide) (by simp [prepWrap, u64_max_eq])
+
+def rfWrap : view.ArrivalFrame :=
+  { rf0 with base := 18446744073709551615#u64, capacity := 64#u64 }
+
+def frmWrap : Frame :=
+  { frm0 with base := 18446744073709551615, capacity := 64 }
+
+theorem arrival_frame_storage_ok_wrap_w :
+    view.ArrivalFrame.impl.storage_ok rfWrap = ok false := by
+  have hf : FrameOf rfWrap frmWrap := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨b, hb, hbeq⟩ := arrival_frame_storage_ok_refines rfWrap agr0 frmWrap hf
+  have hlt : ¬ frmWrap.base + frmWrap.capacity ≤ U64.max := by simp [frmWrap, u64_max_eq]
+  rw [hb, hbeq, decide_eq_false hlt, Bool.and_false]
+
+/-! ## Protected setup and protected borrowing witnesses -/
 
 /-- Protected setup with matching reserved `Registered 0xffff` and missing release realizes the
-invalid singleton deployment `⟨some 0xffff, []⟩` and fails closed with `Identifier` (matching
-pinned `Native.setup` and proved unconditionally without `RegistryOf`). -/
+invalid singleton deployment `⟨some 0xffff, []⟩` and fails closed with `Identifier`. -/
 def topicTable0 : Replay.Table :=
   { plan := { key := { kind := .publish, resource := 0, sink := none, locality := .missing },
               senders := [], configured := .unconfigured },
@@ -342,7 +486,8 @@ def setupBad0xffff : layout.WireSetup :=
 
 theorem setupOfBad0xffff : SetupOf .v1 setupBad0xffff (.ingress topicTable0) agrBad0xffff := by
   refine ⟨ceiling_v1.symm, ⟨topicTable0, rfl, by decide⟩, layoutOf0, ⟨fun _ => rfl, fun _ => rfl⟩,
-    rfl, registryOf_singleton 65535#u16, rfl, rfl, by decide, rfl, rfl, rfl⟩
+    rfl, registryOf_singleton 65535#u16, rfl, rfl, ?_, by decide, rfl, rfl, rfl⟩
+  simp [setupBad0xffff, setup0, accessEv0, path0, prep0, u64_max_eq]
 
 theorem native_wire_setup_bad0xffff_refines_w :
     type_of% (native_wire_setup_refines .v1 setupBad0xffff (.ingress topicTable0) agrBad0xffff setupOfBad0xffff) :=
@@ -352,117 +497,6 @@ theorem native_wire_setup_bad0xffff_uncond_w :
     layout.NativeWire.impl.setup setupBad0xffff = ok (.Err .Identifier) :=
   native_wire_setup_protected_out_of_range_identifier setupBad0xffff 65535#u16
     (by decide) rfl (by decide) rfl (by decide)
-theorem native_wire_value_identity_w : type_of% (native_wire_value_identity_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0) :=
-  native_wire_value_identity_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0
-theorem payload_presence_clone_w : type_of% (payload_presence_clone_anchored .Present) :=
-  payload_presence_clone_anchored .Present
-theorem peer_compatibility_clone_w : type_of% (peer_compatibility_clone_anchored peer0) :=
-  peer_compatibility_clone_anchored peer0
-theorem peer_compatibility_is_eligible_w : type_of% (peer_compatibility_is_eligible_refines peer0) :=
-  peer_compatibility_is_eligible_refines peer0
-theorem registry_state_clone_w : type_of% (registry_state_clone_anchored (.Registered 61441#u16)) :=
-  registry_state_clone_anchored (.Registered 61441#u16)
-theorem release_check_clone_w : type_of% (release_check_clone_anchored .Complete) :=
-  release_check_clone_anchored .Complete
-theorem return_timing_clone_w : type_of% (return_timing_clone_anchored .Immediate) :=
-  return_timing_clone_anchored .Immediate
-theorem scalar_kind_clone_w : type_of% (scalar_kind_clone_anchored .U16) :=
-  scalar_kind_clone_anchored .U16
-theorem scalar_kind_width_w : type_of% (scalar_kind_width_refines .F64) :=
-  scalar_kind_width_refines .F64
-theorem sharing_mode_clone_w : type_of% (sharing_mode_clone_anchored .Bilateral) :=
-  sharing_mode_clone_anchored .Bilateral
-theorem staging_buffer_image_w : type_of% (staging_buffer_image_refines stage0) :=
-  staging_buffer_image_refines stage0
-theorem staging_buffer_select_branch_w : type_of% (staging_buffer_select_branch_refines stage0) :=
-  staging_buffer_select_branch_refines stage0
-theorem staging_buffer_stage_w : type_of% (staging_buffer_stage_refines header48) :=
-  staging_buffer_stage_refines header48
-theorem storage_reservation_clone_w : type_of% (storage_reservation_clone_anchored .Reserved) :=
-  storage_reservation_clone_anchored .Reserved
-theorem transmit_path_clone_w : type_of% (transmit_path_clone_anchored (.Forwarding 64#u64 8#u64 .RaceFree)) :=
-  transmit_path_clone_anchored (.Forwarding 64#u64 8#u64 .RaceFree)
-theorem transmit_path_forwarding_ok_w : type_of% (transmit_path_forwarding_ok_refines (.Forwarding 64#u64 8#u64 .RaceFree) layout0 0#u32 agr0 layoutOf0) :=
-  transmit_path_forwarding_ok_refines (.Forwarding 64#u64 8#u64 .RaceFree) layout0 0#u32 agr0 layoutOf0
-theorem transmit_state_abandon_w : type_of% (transmit_state_abandon_refines .Pending .pending rfl) :=
-  transmit_state_abandon_refines .Pending .pending rfl
-theorem transmit_state_clone_w : type_of% (transmit_state_clone_anchored .Pending) :=
-  transmit_state_clone_anchored .Pending
-theorem transmit_state_grant_w : type_of% (transmit_state_grant_refines .Pending wire0 .Owned .pending .plain agr0 rfl wireOf0) :=
-  transmit_state_grant_refines .Pending wire0 .Owned .pending .plain agr0 rfl wireOf0
-theorem transmit_state_write_once_w : type_of% (transmit_state_write_once_refines (.Granted .Owned 8#u64) wire0 payload8 (.granted .owned 8) .plain agr0 rfl wireOf0 part0) :=
-  transmit_state_write_once_refines (.Granted .Owned 8#u64) wire0 payload8 (.granted .owned 8) .plain agr0 rfl wireOf0 part0
-theorem transmit_state_transmit_w : type_of% (transmit_state_transmit_refines (.Sent 1#u8) (.sent 1) rfl) :=
-  transmit_state_transmit_refines (.Sent 1#u8) (.sent 1) rfl
-theorem verified_shape_clone_w : type_of% (verified_shape_clone_anchored .PlainValue) :=
-  verified_shape_clone_anchored .PlainValue
-theorem verified_shape_exposes_value_w : type_of% (verified_shape_exposes_value_refines .TopicValue) :=
-  verified_shape_exposes_value_refines .TopicValue
-theorem writer_evidence_clone_w : type_of% (writer_evidence_clone_anchored ev0) :=
-  writer_evidence_clone_anchored ev0
-theorem writer_exclusion_clone_w : type_of% (writer_exclusion_clone_anchored .Shared) :=
-  writer_exclusion_clone_anchored .Shared
-theorem pending_arrival_postcopy_w : type_of% (pending_arrival_postcopy_refines pending0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0) :=
-  pending_arrival_postcopy_refines pending0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0
-theorem pending_arrival_extent_w : type_of% (pending_arrival_extent_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 setup_agr0 (Classical.choose precopy0_ok) (Classical.choose_spec precopy0_ok)) :=
-  pending_arrival_extent_refines wire0 rf0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0 setup_agr0 (Classical.choose precopy0_ok) (Classical.choose_spec precopy0_ok)
-theorem native_wire_ceiling_w : type_of% (native_wire_ceiling_refines (Classical.choose setup0_ok) .v1 setup0 .plain agr0 setupOf0 (Classical.choose_spec setup0_ok)) :=
-  native_wire_ceiling_refines (Classical.choose setup0_ok) .v1 setup0 .plain agr0 setupOf0 (Classical.choose_spec setup0_ok)
-theorem admitted_arrival_image_w : type_of% (admitted_arrival_image_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
-  admitted_arrival_image_refines arrival0 .plain agr0 frm0 arrivalOf0
-theorem admitted_arrival_branch_w : type_of% (admitted_arrival_branch_refines arrival0 payload8 .plain agr0 frm0 .value ⟨rfl, rfl, arrivalOf0⟩) :=
-  admitted_arrival_branch_refines arrival0 payload8 .plain agr0 frm0 .value ⟨rfl, rfl, arrivalOf0⟩
-theorem admitted_arrival_key_w : type_of% (admitted_arrival_key_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
-  admitted_arrival_key_refines arrival0 .plain agr0 frm0 arrivalOf0
-theorem admitted_arrival_layout_w : type_of% (admitted_arrival_layout_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
-  admitted_arrival_layout_refines arrival0 .plain agr0 frm0 arrivalOf0
-theorem admitted_arrival_header_len_w : type_of% (admitted_arrival_header_len_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
-  admitted_arrival_header_len_refines arrival0 .plain agr0 frm0 arrivalOf0
-theorem extent_ceiling_new_w : type_of% (extent_ceiling_new_refines 65536#u32) :=
-  extent_ceiling_new_refines 65536#u32
-theorem extent_ceiling_try_from_u64_w : type_of% (extent_ceiling_try_from_u64_refines 4294967296#u64) :=
-  extent_ceiling_try_from_u64_refines 4294967296#u64
-theorem extent_ceiling_octets_w : type_of% (extent_ceiling_octets_refines ceil0) :=
-  extent_ceiling_octets_refines ceil0
-theorem extent_ceiling_clone_w : type_of% (extent_ceiling_clone_anchored ceil0) :=
-  extent_ceiling_clone_anchored ceil0
-theorem layout_evidence_clone_w : type_of% (layout_evidence_clone_anchored layoutEv0) :=
-  layout_evidence_clone_anchored layoutEv0
-theorem encoding_evidence_clone_w : type_of% (encoding_evidence_clone_anchored encodingEv0) :=
-  encoding_evidence_clone_anchored encodingEv0
-theorem access_evidence_clone_w : type_of% (access_evidence_clone_anchored accessEv0) :=
-  access_evidence_clone_anchored accessEv0
-theorem writer_requirement_clone_w : type_of% (writer_requirement_clone_anchored writerReq0) :=
-  writer_requirement_clone_anchored writerReq0
-theorem transmit_error_clone_w : type_of% (transmit_error_clone_anchored .Length) :=
-  transmit_error_clone_anchored .Length
-theorem native_wire_screen_w :
-    type_of% (native_wire_screen_refines wire0 rf0 screenCheck0 .plain agr0 frm0 .idle none none
-      wireOf0 frameOf0 screenCheckOf0) :=
-  native_wire_screen_refines wire0 rf0 screenCheck0 .plain agr0 frm0 .idle none none
-    wireOf0 frameOf0 screenCheckOf0
-theorem screened_arrival_precopy_w :
-    type_of% (screened_arrival_precopy_refines screened0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0) :=
-  screened_arrival_precopy_refines screened0 .plain agr0 frm0 wireOf0 frameOf0 writerOf0
-theorem screened_arrival_preflight_w :
-    type_of% (screened_arrival_preflight_refines screened0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0) :=
-  screened_arrival_preflight_refines screened0 payload8 .plain agr0 frm0 wireOf0 frameOf0 writerOf0
-theorem pending_arrival_is_screened_w :
-    type_of% (pending_arrival_is_screened_refines pending0 .plain agr0 frm0 (fun _ => .inl rfl)) :=
-  pending_arrival_is_screened_refines pending0 .plain agr0 frm0 (fun _ => .inl rfl)
-theorem admitted_arrival_profile_w :
-    type_of% (admitted_arrival_profile_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
-  admitted_arrival_profile_refines arrival0 .plain agr0 frm0 arrivalOf0
-theorem admitted_arrival_is_screened_w :
-    type_of% (admitted_arrival_is_screened_refines arrival0 .plain agr0 frm0 (fun _ => .inl rfl)) :=
-  admitted_arrival_is_screened_refines arrival0 .plain agr0 frm0 (fun _ => .inl rfl)
-theorem sender_membership_clone_w : type_of% (sender_membership_clone_anchored .Declared) :=
-  sender_membership_clone_anchored .Declared
-theorem call_tie_check_clone_w : type_of% (call_tie_check_clone_anchored .Matched) :=
-  call_tie_check_clone_anchored .Matched
-theorem borrow_error_clone_w : type_of% (borrow_error_clone_anchored .Unprotected) :=
-  borrow_error_clone_anchored .Unprotected
-/-! ## Protected setup and protected borrowing witnesses -/
 
 private theorem readLE_writeLE : ∀ (w n : Nat), n < 256 ^ w → readLE (writeLE w n) = n
   | 0, n, h => by simp [readLE, writeLE]; omega
@@ -507,13 +541,17 @@ theorem setupTopicValid_ok : layout.NativeWire.impl.setup setupTopicValid = ok (
     rw [hid]; congr 1
   have hel := access_is_eligible_refines path0 layout0 32#u32 none agrTopicValid layoutOf0 rfl rfl
   have hv : eligiblePath agrTopicValid (32#u32).val = true := by decide
-  rw [hv] at hel
+  have hrng : prep0.destination.val + prep0.capacity.val ≤ U64.max := by simp [prep0, u64_max_eq]
+  have hel' : view.AccessPath.impl.is_eligible path0 layout0 32#u32 none = ok true := by
+    rw [hel]; simp only [path0, hv, Bool.true_and]; rw [decide_eq_true hrng]
   have he' : layout.NativeLayout.impl.extent layout0 32#u32 = ok e := he
   have hce : layout.LayoutExtent.impl.exceeds_ceiling e ceil0 = ok false := by
     rw [exceeds_ceiling_eq, ho, ceil0, ceiling_v1]; congr 1
+  have hpow : layout.is_power_of_two_u32 layout0.alignment_bytes = ok true := by
+    rw [is_power_of_two_u32_eq]; congr 1
   simp only [layout.NativeWire.impl.setup, setupTopicValid, setup0, layoutEv0, encodingEv0, accessEv0,
     header_len_eq, hdrU, he', lift, is_supported_header_eq, supportedHeader,
-    layout.NativeLayout.impl.alignment, hid', hel, hce, bind_ok, wireTopicValid, wire0]
+    layout.NativeLayout.impl.alignment, hid', hel', hce, hpow, bind_ok, wireTopicValid, wire0]
   simp [layout0]
 
 /-- Non-vacuity witness for unconditional `native_wire_setup_protected_private_range`. -/
@@ -690,19 +728,21 @@ private theorem oct_topicSliceValid : oct topicSliceValid = topicBytes := by
 theorem setup_agrTopicValid : setup agrTopicValid 32 = none := by
   have hfl : flatten [] 0 agrTopicValid.expected.size agrTopicValid.expected.layout =
       some [⟨[], .u8, ⟨0, 8⟩⟩] := by decide
-  have hcomp : complete agrTopicValid ⟨ident0, 61440, [⟨0, 8⟩], "e2e-native-v1"⟩ [⟨[], .u8, ⟨0, 8⟩⟩] = true := by
-    simp (disch := decide) only [complete, readable, positions, List.mergeSort_eq_self,
+  have hcomp : completeFor .v1 agrTopicValid ⟨ident0, 61440, [⟨0, 8⟩], "e2e-native-v1"⟩
+      [⟨[], .u8, ⟨0, 8⟩⟩] = true := by
+    simp (disch := decide) only [completeFor, readable, positions, List.mergeSort_eq_self,
       List.flatMap_cons, List.flatMap_nil, List.append_nil, agrTopicValid, agr0, ident0]
     decide
-  unfold setup
+  unfold setup setupFor
   have h1 : supportedHeader 32 = true := by decide
   have h2 : ¬(agrTopicValid.expected ≠ agrTopicValid.built ∨ agrTopicValid.expected.alignment = 0) := by decide
   have h3 : ¬((32 = 0 ∧ ¬(0xf000 ≤ agrTopicValid.encoding ∧ agrTopicValid.encoding ≤ 0xfffe ∨
       agrTopicValid.encoding = 0)) ∨ (32 ≠ 0 ∧ (¬agrTopicValid.deployment.valid ∨
       agrTopicValid.deployment.native ≠ some agrTopicValid.encoding))) := by decide
-  have h4 : ¬(32 ≠ 0 ∧ extent agrTopicValid 32 > 8192) := by decide
+  have h4 : ¬(32 ≠ 0 ∧ extent agrTopicValid 32 > Native.NativeProfile.v1.ceiling) := by decide
   have h5 : eligiblePath agrTopicValid 32 = true := by decide
-  simp only [h1, h2, h3, h4, h5, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have h6 : agrTopicValid.expected.structured = true := by decide
+  simp only [h1, h2, h3, h4, h5, h6, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [hfl]
   simp only [Nat.reduceEqDiff, ↓reduceIte]
   have hrel : agrTopicValid.release = some ⟨ident0, 61440, [⟨0, 8⟩], "e2e-native-v1"⟩ := rfl
@@ -752,6 +792,9 @@ theorem wireOfTopicValid : WireOf wireTopicValid topicModeValid agrTopicValid :=
 theorem frameOfTopicValid : FrameOf rfTopicValid frmTopicValid :=
   ⟨rfl, rfl, rfl, rfl, topicBytes_len, rfl, rfl, rfl⟩
 
+theorem rangeSafeTopicValid : RangeSafe agrTopicValid frmTopicValid := by
+  refine ⟨?_, ?_⟩ <;> simp [agrTopicValid, agr0, frmTopicValid, u64_max_eq]
+
 theorem screenCheckOfTopicValid :
     ScreenCheckOf screenCheck0 topicModeValid frmTopicValid .idle none none :=
   ⟨rfl, by simp only [topicModeValid, topicTableValid, topicPlanValid, topicRelValid,
@@ -795,7 +838,29 @@ private theorem screenedSpec_topicValid :
     rfl
   exact ⟨.inr ⟨topicTableValid.plan, _, hq⟩, hm, rfl, rfl, rfl⟩
 
-/-- Even a genuine Topic value which the full spec loans is outside C2 issuance.
+/-- Non-vacuity witness for `native_profile_write_branch_refines` rejecting a truncated
+`< 32`-octet `Topic` frame with `Length`. -/
+theorem native_profile_write_branch_truncated_w :
+    profile.NativeProfile.impl.write_branch .Topic payload8 = ok (.Err .Length) := by
+  obtain ⟨r, hr, h⟩ := native_profile_write_branch_refines .Topic payload8 topicModeValid
+    ⟨topicTableValid, rfl, by decide⟩
+  cases r with
+  | Err e =>
+    obtain ⟨_, rfl⟩ := h
+    exact hr
+  | Ok br =>
+    have hge : header topicModeValid ≤ (oct payload8).length := h.1
+    simp [topicModeValid, topicTableValid, topicPlanValid, topicKeyValid, header, payload8, oct] at hge
+
+/-- Non-vacuity witness for `native_lease_issue_protected` on a screened protected `Topic` arrival. -/
+def arrivalTopicScreened : arrival.AdmittedArrival :=
+  { arrival0 with image := topicSliceValid, route_profile := .Topic, screened := true }
+
+theorem native_lease_issue_protected_w :
+    lease.NativeLease.impl.issue_plain arrivalTopicScreened = ok (.Err .ProtectedProfile) :=
+  native_lease_issue_protected arrivalTopicScreened (fun h => by cases h)
+
+/-- Even a genuine Topic value which the full spec loans is outside Profile 1 plain issuance.
 The screened Rust admission holds the exact payload and refuses the protected profile. -/
 theorem native_borrow_protected_topic_refused_w :
     ∃ (sa : arrival.ScreenedArrival) (adm : arrival.AdmittedArrival)
@@ -814,8 +879,8 @@ theorem native_borrow_protected_topic_refused_w :
   obtain ⟨r_scr, hr_scr, hscr⟩ :=
     native_borrow_pipeline_refines wireTopicValid rfTopicValid screenCheck0 topicSliceValid
       topicModeValid agrTopicValid frmTopicValid .idle none none
-      wireOfTopicValid setup_agrTopicValid frameOfTopicValid writerOf0 oct_topicSliceValid.symm
-      screenCheckOfTopicValid
+      wireOfTopicValid setup_agrTopicValid frameOfTopicValid writerOf0 rangeSafeTopicValid
+      oct_topicSliceValid.symm screenCheckOfTopicValid
   rw [screen_topicValid_ok] at hr_scr
   simp only [ok.injEq] at hr_scr
   subst hr_scr
@@ -828,7 +893,7 @@ theorem native_borrow_protected_topic_refused_w :
     obtain ⟨hbytes, hscreened, hrefused⟩ := hpre
     exact ⟨_, adm, v, l, screen_topicValid_ok, hr_pre, hbytes, hscreened, hrefused, hloan, howner⟩
 
-/-- Protected empty sender-list witness: both pinned `Native.borrow` and Rust `NativeWire::screen`
+/-- Protected empty sender-list witness: both live `Native.borrow` and Rust `NativeWire::screen`
 refuse with `Membership`. -/
 def screenCheckEmpty : arrival.ScreenCheck := { screenCheck0 with sender := .Undeclared }
 
@@ -853,7 +918,7 @@ theorem protected_empty_sender_refused_w :
   exact ⟨hm, hloan, hrust⟩
 
 /-- Protected mismatched encoding-ID witness (`0xffff` on `0xf000` route):
-both pinned `Native.borrow` and Rust `NativeWire::screen` refuse with `Unprotected`, and an
+both live `Native.borrow` and Rust `NativeWire::screen` refuse with `Unprotected`, and an
 unscreened `AdmittedArrival` is unconditionally refused by `NativeLease::issue_plain`. -/
 def rfTopicMismatch : view.ArrivalFrame := { rfTopicValid with encoding_id := 65535#u16 }
 def frmTopicMismatch : Frame :=

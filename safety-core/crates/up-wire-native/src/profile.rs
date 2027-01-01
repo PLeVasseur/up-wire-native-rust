@@ -6,7 +6,7 @@
 //! `Shape.value`) and `UPProtocol.Spec.Wires.Native` lease rules (`writeBranch`, `writeExtent`,
 //! `eventOK`). Header fields are decoded with `UPProtocol.Spec.Wires.E2E.field`.
 
-use crate::layout::NativeLayout;
+use crate::layout::{u32_to_u64, usize_to_u64, NativeLayout, NativeWireError};
 use crate::lease::{WaitPolicy, WaitProgress, WaitSignal};
 
 /// Header length `H` of an unprotected native route.
@@ -99,29 +99,41 @@ impl VerifiedShape {
 
 /// Decode a big-endian header field of `width` octets at `offset` (`E2E.field`).
 ///
-/// Missing octets beyond the end of `frame` are omitted exactly as `take`/`drop` omit them.
-pub(crate) fn read_field(frame: &[u8], offset: usize, width: usize) -> u128 {
+/// Returns `None` if `offset + width` exceeds `frame.len()` instead of zero-filling past EOF.
+pub(crate) fn read_field(frame: &[u8], offset: usize, width: usize) -> Option<u128> {
     let tail = match frame.get(offset..) {
         Some(slice) => slice,
-        None => return 0,
+        None => return None,
     };
     let mut acc: u128 = 0;
     let mut idx: usize = 0;
     while idx < width {
         match tail.get(idx) {
             Some(&octet) => {
-                acc = acc.wrapping_mul(256).wrapping_add(octet as u128);
+                acc = acc.wrapping_mul(256).wrapping_add(u128::from(octet));
                 idx = idx.saturating_add(1);
             }
-            None => return acc,
+            None => return None,
         }
     }
-    acc
+    Some(acc)
 }
 
-/// Result octet and status pair both zero: the equal-extent response carries a Value.
-fn header_pair_clear(frame: &[u8]) -> bool {
-    read_field(frame, 29, 1) == 0 && read_field(frame, 30, 2) == 0
+/// Result octet and status pair both zero on a complete (>= 48-octet) response header: the
+/// equal-extent response carries a Value. Returns `None` for truncated frames (`< 48` octets).
+fn header_pair_clear(frame: &[u8]) -> Option<bool> {
+    if usize_to_u64(frame.len()) < u32_to_u64(METHOD_HEADER_LEN) {
+        return None;
+    }
+    let result = match read_field(frame, 29, 1) {
+        Some(value) => value,
+        None => return None,
+    };
+    let status = match read_field(frame, 30, 2) {
+        Some(value) => value,
+        None => return None,
+    };
+    Some(result == 0 && status == 0)
 }
 
 /// Legal `(result, status, refusal)` response rows (`E2E.responseTuple`).
@@ -135,14 +147,32 @@ const fn response_tuple(result: u128, status: u128, refusal: u128) -> bool {
 }
 
 /// Response method fields including all seven reserved octets (`E2E.methodOK .response`).
+/// Returns `false` if `frame` is shorter than a complete 48-octet method header.
 pub(crate) fn response_method_ok(frame: &[u8]) -> bool {
-    read_field(frame, 28, 1) == 3
-        && read_field(frame, 33, 7) == 0
-        && response_tuple(
-            read_field(frame, 29, 1),
-            read_field(frame, 30, 2),
-            read_field(frame, 32, 1),
-        )
+    if usize_to_u64(frame.len()) < u32_to_u64(METHOD_HEADER_LEN) {
+        return false;
+    }
+    let kind = match read_field(frame, 28, 1) {
+        Some(value) => value,
+        None => return false,
+    };
+    let reserved = match read_field(frame, 33, 7) {
+        Some(value) => value,
+        None => return false,
+    };
+    let result = match read_field(frame, 29, 1) {
+        Some(value) => value,
+        None => return false,
+    };
+    let status = match read_field(frame, 30, 2) {
+        Some(value) => value,
+        None => return false,
+    };
+    let refusal = match read_field(frame, 32, 1) {
+        Some(value) => value,
+        None => return false,
+    };
+    kind == 3 && reserved == 0 && response_tuple(result, status, refusal)
 }
 
 impl NativeProfile {
@@ -200,9 +230,9 @@ impl NativeProfile {
     /// status only when `P = E = H` (`Native.selectResponse`).
     #[must_use]
     pub fn select_response(extent: u64, frame: &[u8]) -> Option<AccessBranch> {
-        let len = frame.len() as u64;
+        let len = usize_to_u64(frame.len());
         if len == 48 {
-            if extent == 48 && header_pair_clear(frame) {
+            if extent == 48 && matches!(header_pair_clear(frame), Some(true)) {
                 Some(AccessBranch::Value)
             } else {
                 Some(AccessBranch::HeaderOnly)
@@ -221,7 +251,7 @@ impl NativeProfile {
         match self {
             NativeProfile::Response => NativeProfile::select_response(extent, frame),
             _ => {
-                if frame.len() as u64 == extent {
+                if usize_to_u64(frame.len()) == extent {
                     Some(AccessBranch::Value)
                 } else {
                     None
@@ -232,16 +262,31 @@ impl NativeProfile {
 
     /// Branch written by a producer: only a response row with a nonzero result selects the
     /// header-only branch (`Native.writeBranch`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NativeWireError::Length`] if `frame` is shorter than the route's fixed wire
+    /// header (`0` for Plain, `32` for Topic, `48` for Request/Response).
     #[must_use = "the written branch fixes the initialized extent"]
-    pub fn write_branch(self, frame: &[u8]) -> AccessBranch {
-        if self.header_len() == METHOD_HEADER_LEN
-            && read_field(frame, 28, 1) == 3
-            && read_field(frame, 29, 1) != 0
-        {
-            AccessBranch::HeaderOnly
-        } else {
-            AccessBranch::Value
+    pub fn write_branch(self, frame: &[u8]) -> Result<AccessBranch, NativeWireError> {
+        let header_len = self.header_len();
+        if usize_to_u64(frame.len()) < u32_to_u64(header_len) {
+            return Err(NativeWireError::Length);
         }
+        if header_len == METHOD_HEADER_LEN {
+            let kind = match read_field(frame, 28, 1) {
+                Some(value) => value,
+                None => return Err(NativeWireError::Length),
+            };
+            let result = match read_field(frame, 29, 1) {
+                Some(value) => value,
+                None => return Err(NativeWireError::Length),
+            };
+            if kind == 3 && result != 0 {
+                return Ok(AccessBranch::HeaderOnly);
+            }
+        }
+        Ok(AccessBranch::Value)
     }
 
     /// Size initialized and handed off in a grant for `branch` (`Native.writeExtent`).
@@ -249,7 +294,7 @@ impl NativeProfile {
     pub const fn write_extent(self, agreed: &NativeLayout, branch: AccessBranch) -> u64 {
         match branch {
             AccessBranch::Value => agreed.extent(self.header_len()).outer_len(),
-            AccessBranch::HeaderOnly => self.header_len() as u64,
+            AccessBranch::HeaderOnly => u32_to_u64(self.header_len()),
         }
     }
 
@@ -275,18 +320,27 @@ impl NativeProfile {
 impl AdmittedExtent {
     /// Consume the carried classification: only the equal-extent response reads the private
     /// header pair (`Native.AdmittedExtent.branch`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NativeWireError::Length`] when `self` is [`AdmittedExtent::HeaderOnly`] or
+    /// [`AdmittedExtent::EqualExtent`] and `image` is shorter than a 48-octet response header.
     #[must_use = "the selected branch decides whether the Value is checked"]
-    pub fn branch(self, image: &[u8]) -> AccessBranch {
+    pub fn branch(self, image: &[u8]) -> Result<AccessBranch, NativeWireError> {
         match self {
-            AdmittedExtent::Value => AccessBranch::Value,
-            AdmittedExtent::HeaderOnly => AccessBranch::HeaderOnly,
-            AdmittedExtent::EqualExtent => {
-                if header_pair_clear(image) {
-                    AccessBranch::Value
+            AdmittedExtent::Value => Ok(AccessBranch::Value),
+            AdmittedExtent::HeaderOnly => {
+                if usize_to_u64(image.len()) < u32_to_u64(METHOD_HEADER_LEN) {
+                    Err(NativeWireError::Length)
                 } else {
-                    AccessBranch::HeaderOnly
+                    Ok(AccessBranch::HeaderOnly)
                 }
             }
+            AdmittedExtent::EqualExtent => match header_pair_clear(image) {
+                Some(true) => Ok(AccessBranch::Value),
+                Some(false) => Ok(AccessBranch::HeaderOnly),
+                None => Err(NativeWireError::Length),
+            },
         }
     }
 }
