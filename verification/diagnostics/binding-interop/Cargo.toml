@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+# Standalone zero-third-party-dep diagnostic lane proving zero-copy, zero-heap,
+# `#![no_std]` `#![forbid(unsafe_code)]` composition between `up-wire-native`,
+# `up-core`, and `up-binding-core` without touching `safety-core/` or root `deny.toml`.
+[workspace]
+
+[package]
+name = "up-wire-native-diag-binding-interop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+publish = false
+description = "Zero-copy shared-memory composition tests for up-wire-native, up-core, and up-binding-core"
+
+[dependencies]
+up-wire-native = { path = "../../../safety-core/crates/up-wire-native" }
+up-core = { git = "https://github.com/PLeVasseur/up-rust", rev = "ac74073e0c49ab42d7c3cd78c37e3a0bfd262149", default-features = false }
+up-binding-core = { git = "https://github.com/PLeVasseur/up-rust", rev = "ac74073e0c49ab42d7c3cd78c37e3a0bfd262149", default-features = false }
+
+[profile.release]
+overflow-checks = true
+
+[lints.rust]
+unsafe_code = "forbid"
+dead_code = "deny"
+missing_docs = "deny"
+missing_debug_implementations = "deny"
+unreachable_pub = "deny"
+unused_must_use = "deny"
+unexpected_cfgs = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+ignore_without_reason = "deny"
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_precision_loss = "deny"
+cast_ptr_alignment = "deny"
+cast_sign_loss = "deny"
