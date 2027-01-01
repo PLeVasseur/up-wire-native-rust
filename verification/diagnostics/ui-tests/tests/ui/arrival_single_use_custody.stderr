@@ -1,0 +1,67 @@
+error[E0382]: use of moved value: `screened`
+ --> tests/ui/arrival_single_use_custody.rs:8:19
+  |
+6 | fn reuse_screened_arrival(screened: ScreenedArrival<'_>) {
+  |                           -------- move occurs because `screened` has type `ScreenedArrival<'_>`, which does not implement the `Copy` trait
+7 |     let _first = screened.precopy();
+  |                           --------- `screened` moved due to this method call
+8 |     let _second = screened.precopy();
+  |                   ^^^^^^^^ value used here after move
+  |
+note: `up_wire_native::ScreenedArrival::<'a>::precopy` takes ownership of the receiver `self`, which moves `screened`
+ --> $UP_WIRE_NATIVE/src/arrival.rs
+  |
+  |     pub fn precopy(self) -> Result<PendingArrival<'a>, NativeWireError> {
+  |                    ^^^^
+
+error[E0382]: use of moved value: `pending`
+  --> tests/ui/arrival_single_use_custody.rs:13:22
+   |
+11 | fn reuse_pending_after_ok(pending: PendingArrival<'_>, image: &[u8]) {
+   |                           ------- move occurs because `pending` has type `PendingArrival<'_>`, which does not implement the `Copy` trait
+12 |     if let Ok(_admitted) = pending.postcopy(image) {
+   |                                    --------------- `pending` moved due to this method call
+13 |         let _again = pending.postcopy(image);
+   |                      ^^^^^^^ value used here after move
+   |
+note: `up_wire_native::PendingArrival::<'_>::postcopy` takes ownership of the receiver `self`, which moves `pending`
+  --> $UP_WIRE_NATIVE/src/arrival.rs
+   |
+   |         self,
+   |         ^^^^
+
+error[E0382]: use of moved value: `retry`
+  --> tests/ui/arrival_single_use_custody.rs:20:26
+   |
+18 |     if let Err((retry, NativeWireError::Length)) = pending.postcopy(short) {
+   |                 ----- move occurs because `retry` has type `PendingArrival<'_>`, which does not implement the `Copy` trait
+19 |         if let Ok(_admitted) = retry.postcopy(full) {
+   |                                      -------------- `retry` moved due to this method call
+20 |             let _again = retry.postcopy(full);
+   |                          ^^^^^ value used here after move
+   |
+note: `up_wire_native::PendingArrival::<'_>::postcopy` takes ownership of the receiver `self`, which moves `retry`
+  --> $UP_WIRE_NATIVE/src/arrival.rs
+   |
+   |         self,
+   |         ^^^^
+
+error[E0382]: use of moved value: `admitted`
+  --> tests/ui/arrival_single_use_custody.rs:27:44
+   |
+25 | fn reuse_admitted_arrival(admitted: AdmittedArrival<'_>) {
+   |                           -------- move occurs because `admitted` has type `AdmittedArrival<'_>`, which does not implement the `Copy` trait
+26 |     let _first = NativeLease::issue_plain(admitted);
+   |                                           -------- value moved here
+27 |     let _second = NativeLease::issue_plain(admitted);
+   |                                            ^^^^^^^^ value used here after move
+
+error[E0382]: use of moved value: `staged`
+  --> tests/ui/arrival_single_use_custody.rs:32:19
+   |
+30 | fn reuse_staging_buffer(staged: StagingBuffer) {
+   |                         ------ move occurs because `staged` has type `StagingBuffer`, which does not implement the `Copy` trait
+31 |     let _first = staged;
+   |                  ------ value moved here
+32 |     let _second = staged;
+   |                   ^^^^^^ value used here after move

@@ -1,0 +1,56 @@
+error[E0597]: `wire` does not live long enough
+  --> tests/ui/view_frame_borrow_isolation.rs:74:9
+   |
+72 |     let escaped = {
+   |         ------- borrow later stored here
+73 |         let wire = make_plain_wire();
+   |             ---- binding `wire` declared here
+74 |         wire.screen(frame, &check).unwrap()
+   |         ^^^^ borrowed value does not live long enough
+75 |     };
+   |     - `wire` dropped here while still borrowed
+
+error[E0597]: `frame` does not live long enough
+  --> tests/ui/view_frame_borrow_isolation.rs:83:21
+   |
+81 |     let escaped = {
+   |         ------- borrow later stored here
+82 |         let frame = make_frame();
+   |             ----- binding `frame` declared here
+83 |         wire.screen(&frame, &check).unwrap()
+   |                     ^^^^^^ borrowed value does not live long enough
+84 |     };
+   |     - `frame` dropped here while still borrowed
+
+error[E0506]: cannot assign to `frame.payload_len` because it is borrowed
+  --> tests/ui/view_frame_borrow_isolation.rs:92:5
+   |
+91 |     let screened = wire.screen(&frame, &check).unwrap();
+   |                                ------ `frame.payload_len` is borrowed here
+92 |     frame.payload_len = 0;
+   |     ^^^^^^^^^^^^^^^^^^^^^ `frame.payload_len` is assigned to here but it was already borrowed
+93 |     frame.encoding_id = 0xf001;
+94 |     let _ = screened.precopy();
+   |             -------- borrow later used here
+
+error[E0597]: `frame` does not live long enough
+   --> tests/ui/view_frame_borrow_isolation.rs:101:22
+    |
+ 99 |     let escaped = {
+    |         ------- borrow later stored here
+100 |         let frame = make_frame();
+    |             ----- binding `frame` declared here
+101 |         wire.precopy(&frame).unwrap()
+    |                      ^^^^^^ borrowed value does not live long enough
+102 |     };
+    |     - `frame` dropped here while still borrowed
+
+error[E0506]: cannot assign to `frame.base` because it is borrowed
+   --> tests/ui/view_frame_borrow_isolation.rs:109:5
+    |
+108 |     let pending = wire.precopy(&frame).unwrap();
+    |                                ------ `frame.base` is borrowed here
+109 |     frame.base = 0;
+    |     ^^^^^^^^^^^^^^ `frame.base` is assigned to here but it was already borrowed
+110 |     let _ = pending.postcopy(&[0u8; 24]);
+    |             ------- borrow later used here

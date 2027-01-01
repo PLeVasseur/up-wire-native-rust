@@ -1,0 +1,37 @@
+error[E0599]: no method named `clone` found for struct `NativeLease` in the current scope
+  --> tests/ui/lease_move_only_and_use_after_release.rs:15:22
+   |
+15 |     let _dup = lease.clone();
+   |                      ^^^^^ method not found in `NativeLease`
+
+error[E0382]: use of moved value: `lease`
+ --> tests/ui/lease_move_only_and_use_after_release.rs:6:19
+  |
+4 | fn release_twice(lease: NativeLease) {
+  |                  ----- move occurs because `lease` has type `NativeLease`, which does not implement the `Copy` trait
+5 |     let _first = lease.release(ReturnTiming::Later);
+  |                        ---------------------------- `lease` moved due to this method call
+6 |     let _second = lease.release(ReturnTiming::Immediate);
+  |                   ^^^^^ value used here after move
+  |
+note: `up_wire_native::NativeLease::release` takes ownership of the receiver `self`, which moves `lease`
+ --> $UP_WIRE_NATIVE/src/lease.rs
+  |
+  |     pub const fn release(self, timing: ReturnTiming) -> NativeLease {
+  |                          ^^^^
+
+error[E0382]: borrow of moved value: `lease`
+  --> tests/ui/lease_move_only_and_use_after_release.rs:11:14
+   |
+ 9 | fn inspect_after_release(lease: NativeLease) {
+   |                          ----- move occurs because `lease` has type `NativeLease`, which does not implement the `Copy` trait
+10 |     let _released = lease.release(ReturnTiming::Immediate);
+   |                           -------------------------------- `lease` moved due to this method call
+11 |     let _ = (lease.owner(), lease.key());
+   |              ^^^^^ value borrowed here after move
+   |
+note: `up_wire_native::NativeLease::release` takes ownership of the receiver `self`, which moves `lease`
+  --> $UP_WIRE_NATIVE/src/lease.rs
+   |
+   |     pub const fn release(self, timing: ReturnTiming) -> NativeLease {
+   |                          ^^^^

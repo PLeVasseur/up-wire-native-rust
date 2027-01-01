@@ -1,0 +1,83 @@
+error[E0603]: module `arrival` is private
+ --> tests/ui/private_modules_inaccessible.rs:2:21
+  |
+2 | use up_wire_native::arrival::AdmittedArrival;
+  |                     ^^^^^^^  --------------- struct `AdmittedArrival` is not publicly re-exported
+  |                     |
+  |                     private module
+  |
+note: the module `arrival` is defined here
+ --> $UP_WIRE_NATIVE/src/lib.rs
+  |
+  | mod arrival;
+  | ^^^^^^^^^^^
+
+error[E0603]: module `copy_plan` is private
+ --> tests/ui/private_modules_inaccessible.rs:3:21
+  |
+3 | use up_wire_native::copy_plan::CopyPlan;
+  |                     ^^^^^^^^^  -------- struct `CopyPlan` is not publicly re-exported
+  |                     |
+  |                     private module
+  |
+note: the module `copy_plan` is defined here
+ --> $UP_WIRE_NATIVE/src/lib.rs
+  |
+  | mod copy_plan;
+  | ^^^^^^^^^^^^^
+
+error[E0603]: module `layout` is private
+ --> tests/ui/private_modules_inaccessible.rs:4:21
+  |
+4 | use up_wire_native::layout::NativeWire;
+  |                     ^^^^^^  ---------- struct `NativeWire` is not publicly re-exported
+  |                     |
+  |                     private module
+  |
+note: the module `layout` is defined here
+ --> $UP_WIRE_NATIVE/src/lib.rs
+  |
+  | mod layout;
+  | ^^^^^^^^^^
+
+error[E0603]: module `lease` is private
+ --> tests/ui/private_modules_inaccessible.rs:5:21
+  |
+5 | use up_wire_native::lease::NativeLease;
+  |                     ^^^^^  ----------- struct `NativeLease` is not publicly re-exported
+  |                     |
+  |                     private module
+  |
+note: the module `lease` is defined here
+ --> $UP_WIRE_NATIVE/src/lib.rs
+  |
+  | mod lease;
+  | ^^^^^^^^^
+
+error[E0603]: module `profile` is private
+ --> tests/ui/private_modules_inaccessible.rs:6:21
+  |
+6 | use up_wire_native::profile::NativeProfile;
+  |                     ^^^^^^^  ------------- enum `NativeProfile` is not publicly re-exported
+  |                     |
+  |                     private module
+  |
+note: the module `profile` is defined here
+ --> $UP_WIRE_NATIVE/src/lib.rs
+  |
+  | mod profile;
+  | ^^^^^^^^^^^
+
+error[E0603]: module `view` is private
+ --> tests/ui/private_modules_inaccessible.rs:7:21
+  |
+7 | use up_wire_native::view::ArrivalFrame;
+  |                     ^^^^  ------------ struct `ArrivalFrame` is not publicly re-exported
+  |                     |
+  |                     private module
+  |
+note: the module `view` is defined here
+ --> $UP_WIRE_NATIVE/src/lib.rs
+  |
+  | mod view;
+  | ^^^^^^^^

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# Standalone compile-fail UI test lane (`trybuild 1.0.121`) verifying private constructors/fields,
+# move-only lease/arrival/staging custody, and zero-copy view lifetime isolation for
+# `up-wire-native` with zero dependencies added to `safety-core/`.
+[workspace]
+
+[package]
+name = "up-wire-native-diag-ui-tests"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+publish = false
+description = "Compile-fail UI tests (trybuild) for up-wire-native"
+
+[dev-dependencies]
+trybuild = "=1.0.121"
+up-wire-native = { path = "../../../safety-core/crates/up-wire-native", default-features = false }
+
+[profile.release]
+overflow-checks = true
+
+[lints.rust]
+unsafe_code = "forbid"
+dead_code = "deny"
+unreachable_pub = "deny"
+unused_must_use = "deny"
+unexpected_cfgs = "deny"
+
+[lints.clippy]
+ignore_without_reason = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
