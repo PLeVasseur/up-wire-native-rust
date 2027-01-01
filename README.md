@@ -27,13 +27,17 @@ for the physical storage ledger and for the truth of the supplied evidence.
 
 | Path | Contents |
 |---|---|
-| `safety-core/` | Cargo workspace with `up-wire-native`: Rust Edition 2021, MSRV 1.88, `#![no_std]`, `#![forbid(unsafe_code)]`, zero external dependencies, workspace `clippy.toml`, and `Cargo.lock`. |
-| `proofs/` | Lean 4 refinement proofs of the Charon/Aeneas extraction of `safety-core` against live `up-spec-lean4` `v0.12.0` (`UPProtocol.Spec.Wires.{Native,Lease,Profile}` and `UPProtocol.Spec.Profile.Wires.Native`). |
-| `verification/elf/` | Bare-metal ELF audit probe and QEMU smoke vectors. |
+| `safety-core/` | Cargo workspace with `up-wire-native`: Rust Edition 2021, MSRV 1.88.0 (`rust-toolchain.toml`), `#![no_std]`, `#![forbid(unsafe_code)]`, zero external dependencies, workspace `safety-core/clippy.toml`, and `Cargo.lock`. |
+| `proofs/` | Lean 4 refinement proofs of the Charon/Aeneas extraction of `safety-core` against live `up-spec-lean4` `v0.12.0` (`6cf520378b293f505533ab382689bcccaa2a30d8`, pinned in `proofs/SPEC_PIN.json`: `UPProtocol.Spec.Wires.{Native,Lease,Profile,Rpc}` and `UPProtocol.Spec.Profile.Wires.Native`). |
+| `verification/elf/` | Bare-metal ELF audit probe (`up_audit_entry`) and QEMU smoke vectors (`up_smoke`) audited via `up-elf-check`. |
+| `deny.toml` | Stock `cargo-deny` policy (advisories, licenses, bans, sources). |
+| `.github/workflows/ci.yml` | SHA-pinned stock Cargo, `cargo-deny`, 5-ISA `up-elf-check` + QEMU smoke, Lake proof build, `up-lean-check`, `nanoda_bin` hard-error replay, and theorem-scoped `lake check --paranoid` multi-kernel replay. |
 
 ## Verification
 
-CI (`.github/workflows/ci.yml`) runs stock Cargo and Lake directly:
-- `rustfmt +1.88.0 --edition 2021 --check` on `verification/elf/{probe,smoke}.rs` and `cargo +1.88.0 fmt --check`
-- `cargo +1.88.0 clippy --all-targets -- -D warnings`, `cargo +1.88.0 test`, `RUSTDOCFLAGS="-D warnings" cargo +1.88.0 doc --no-deps`, and `cargo +1.88.0 check --target thumbv7em-none-eabihf --lib`
-- `lake --no-cache --wfail build`, theorem-scoped `lake check --from-export --paranoid` (6 kernels), and `up-lean-check proofs --non-neutral --check-orphans`
+CI (`.github/workflows/ci.yml`) runs stock Cargo, `cargo-deny`, 5-ISA `up-elf-check`, and Lake directly:
+- `cargo +1.88.0 fmt --manifest-path safety-core/Cargo.toml --check` and `rustfmt +1.88.0 --edition 2021 --check verification/elf/{probe,smoke}.rs`
+- `cargo +1.88.0 clippy --manifest-path safety-core/Cargo.toml --locked --all-targets -- -D warnings` (both `--no-default-features` and default) and `cargo +1.88.0 test --manifest-path safety-core/Cargo.toml --locked`
+- `cargo deny --manifest-path safety-core/Cargo.toml --locked --config deny.toml check advisories bans licenses sources` and `RUSTDOCFLAGS="-D warnings" cargo +1.88.0 doc --manifest-path safety-core/Cargo.toml --locked --no-deps`
+- 5-ISA bare-metal `up-elf-check audit --crate-dir safety-core/crates/up-wire-native --probe verification/elf/probe.rs --smoke verification/elf/smoke.rs --target all --stack-budget 4096 --qemu`
+- `lake --no-cache --wfail build`, `SPEC_PIN.json` verification, `up-lean-check proofs --spec <up-spec-lean4> --project . --non-neutral --gen-prefix UpWireNative --root UpWireNativeCoreAllProofs`, `nanoda_bin` replay (`unpermitted_axiom_hard_error: true`), and `lake check --from-export ... --paranoid` (6 kernels)

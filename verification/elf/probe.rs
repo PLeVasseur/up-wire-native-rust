@@ -567,7 +567,7 @@ fn audit_profile(size: u32, n: u64, image: &[u8], which: u8) {
 }
 
 /// Harness entry: drive every audit group with opaque arguments.
-pub fn uvh_audit_entry() {
+pub fn up_audit_entry() {
     let header_image: &[u8] = black_box(&[0u8; 48]);
     let value_image: &[u8] = black_box(&[0u8; 56]);
     let spans_buf = [

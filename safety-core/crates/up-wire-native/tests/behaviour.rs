@@ -544,7 +544,7 @@ fn protected_screen_and_lease_authorization() -> TestResult {
             registry: RegistryState::Registered(0xf000),
         };
         let wire = NativeWire::setup(&req)?;
-        let len = image.len() as u64;
+        let len = u64::try_from(image.len())?;
         let mut bad_enc = frame(len, 192);
         bad_enc.encoding_id = 0xffff;
         let check = screen_for(route);

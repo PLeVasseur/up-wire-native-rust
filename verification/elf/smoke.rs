@@ -734,7 +734,7 @@ fn protected_screen_and_lease_authorization(check: &mut dyn FnMut(&'static str, 
 }
 
 /// Harness entry.
-pub fn uvh_smoke(check: &mut dyn FnMut(&'static str, bool)) {
+pub fn up_smoke(check: &mut dyn FnMut(&'static str, bool)) {
     layout_offsets_extents_and_widths(check);
     setup_precedence_and_admission(check);
     encoding_identifier_boundaries(check);
