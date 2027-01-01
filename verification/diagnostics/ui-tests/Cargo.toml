@@ -8,7 +8,7 @@
 name = "up-wire-native-diag-ui-tests"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "Apache-2.0"
 publish = false
 description = "Compile-fail UI tests (trybuild) for up-wire-native"
