@@ -8,7 +8,7 @@ import UPProtocol.Spec.Profile.Wires.Native
 
 Abstraction functions and relations from the Aeneas model of the Rust crate to the live
 `UPProtocol.Spec.Wires.{Native,Lease,Profile}` and `UPProtocol.Spec.Profile.Wires.Native`
-specifications (`up-spec-lean4` `v0.12.0`), checked arithmetic lemmas (`offset`, divisibility,
+specifications (`up-spec-lean4` `v0.12.1`), checked arithmetic lemmas (`offset`, divisibility,
 lossless widening, power-of-two checks), and the bounds-checked big-endian header field decoder.
 -/
 

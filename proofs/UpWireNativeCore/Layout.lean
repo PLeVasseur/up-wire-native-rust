@@ -8,7 +8,7 @@ Covers `ExtentCeiling::{new,try_from_u64,octets}`, `ScalarKind::width`,
 `NativeLayout::{new,size,alignment,value_offset,extent,spans_ordered}`,
 `LayoutExtent::{value_offset,outer_len,exceeds_ceiling}` and the derived `PartialEq`
 implementations of `NativeLayout`, `LayoutExtent` and `NativeWireError` against live
-`UPProtocol.Spec.Wires.Native` (`up-spec-lean4` `v0.12.0`).
+`UPProtocol.Spec.Wires.Native` (`up-spec-lean4` `v0.12.1`).
 -/
 
 open Aeneas Aeneas.Std Result

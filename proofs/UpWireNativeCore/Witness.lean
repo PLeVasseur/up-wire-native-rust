@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import UpWireNativeCore.Clone
 import UpWireNativeCore.Headline
 
 /-!
@@ -6,14 +7,15 @@ import UpWireNativeCore.Headline
 
 Applies every headline refinement theorem in `UpWireNativeCore.Headline` (including all fixed
 P0/P1 safety-boundary theorems, derived `PartialEq::eq`, protected setup, protected borrowing,
-and `UPProtocol.Spec.Profile.Wires.Native` bridges) to concrete extracted Rust values and live
-`up-spec-lean4` `v0.12.0` spec fixtures, proving every relational premise (`LayoutOf`, `WireOf`,
-`FrameOf`, `WriterOf`, `SetupOf`, `RangeSafe`, `LeaseOf`, `TxRel`) so no obligation is vacuous.
+and `UPProtocol.Spec.Profile.Wires.Native` bridges) and all `43/43` derived `Clone` proofs in
+`UpWireNativeCore.Clone` to concrete extracted Rust values and live `up-spec-lean4` `v0.12.1`
+spec fixtures, proving every relational premise (`LayoutOf`, `WireOf`, `FrameOf`, `WriterOf`,
+`SetupOf`, `RangeSafe`, `LeaseOf`, `TxRel`) so no obligation is vacuous.
 -/
 
 open Aeneas Aeneas.Std Result
 open UPProtocol UPProtocol.Wires UPProtocol.Wires.E2E UPProtocol.Wires.Native
-open UpWireNativeCore UpWireNativeCore.Headline
+open UpWireNativeCore UpWireNativeCore.Clone UpWireNativeCore.Headline
 
 namespace UpWireNativeCore.Witness
 
@@ -958,5 +960,96 @@ theorem protected_mismatched_encoding_refused_w :
       ok (.Err .Unscreened) :=
     native_lease_issue_unscreened arrivalTopicUnscreened rfl
   exact ⟨hloan, screen_topicMismatch_err, hne, hun⟩
+
+/-! ## Derived `Clone` witnesses (`43/43`) -/
+
+theorem sender_membership_clone_w : type_of% (sender_membership_clone .Declared) :=
+  sender_membership_clone .Declared
+theorem call_tie_check_clone_w : type_of% (call_tie_check_clone .Matched) :=
+  call_tie_check_clone .Matched
+theorem storage_reservation_clone_w : type_of% (storage_reservation_clone .Reserved) :=
+  storage_reservation_clone .Reserved
+theorem copy_mechanism_clone_w : type_of% (copy_mechanism_clone .RaceFree) :=
+  copy_mechanism_clone .RaceFree
+theorem copy_service_clone_w :
+    type_of% (copy_service_clone { reader_level := 2#u32, service_level := 2#u32 }) :=
+  copy_service_clone { reader_level := 2#u32, service_level := 2#u32 }
+theorem copy_preparation_clone_w : type_of% (copy_preparation_clone prep0) :=
+  copy_preparation_clone prep0
+theorem copy_plan_clone_w : type_of% (copy_plan_clone plan0) :=
+  copy_plan_clone plan0
+theorem extent_ceiling_clone_w : type_of% (extent_ceiling_clone ceil0) :=
+  extent_ceiling_clone ceil0
+theorem scalar_kind_clone_w : type_of% (scalar_kind_clone .F64) :=
+  scalar_kind_clone .F64
+theorem field_span_clone_w : type_of% (field_span_clone { offset := 0#u32, size := 8#u32 }) :=
+  field_span_clone { offset := 0#u32, size := 8#u32 }
+theorem native_wire_error_clone_w : type_of% (native_wire_error_clone .Storage) :=
+  native_wire_error_clone .Storage
+theorem native_layout_clone_w : type_of% (native_layout_clone layout0) :=
+  native_layout_clone layout0
+theorem layout_extent_clone_w : type_of% (layout_extent_clone extent0) :=
+  layout_extent_clone extent0
+theorem layout_agreement_clone_w : type_of% (layout_agreement_clone .Matching) :=
+  layout_agreement_clone .Matching
+theorem declaration_check_clone_w : type_of% (declaration_check_clone .Flattened) :=
+  declaration_check_clone .Flattened
+theorem release_check_clone_w : type_of% (release_check_clone .Complete) :=
+  release_check_clone .Complete
+theorem registry_state_clone_w : type_of% (registry_state_clone (.Registered 61440#u16)) :=
+  registry_state_clone (.Registered 61440#u16)
+theorem layout_evidence_clone_w : type_of% (layout_evidence_clone layoutEv0) :=
+  layout_evidence_clone layoutEv0
+theorem encoding_evidence_clone_w : type_of% (encoding_evidence_clone encodingEv0) :=
+  encoding_evidence_clone encodingEv0
+theorem access_evidence_clone_w : type_of% (access_evidence_clone accessEv0) :=
+  access_evidence_clone accessEv0
+theorem writer_requirement_clone_w : type_of% (writer_requirement_clone writerReq0) :=
+  writer_requirement_clone writerReq0
+theorem return_status_clone_w : type_of% (return_status_clone .Held) :=
+  return_status_clone .Held
+theorem return_timing_clone_w : type_of% (return_timing_clone .Immediate) :=
+  return_timing_clone .Immediate
+theorem deadline_bound_clone_w : type_of% (deadline_bound_clone bound0) :=
+  deadline_bound_clone bound0
+theorem wait_policy_clone_w : type_of% (wait_policy_clone wait0) :=
+  wait_policy_clone wait0
+theorem wait_signal_clone_w : type_of% (wait_signal_clone .Accepted) :=
+  wait_signal_clone .Accepted
+theorem wait_progress_clone_w : type_of% (wait_progress_clone .Pending) :=
+  wait_progress_clone .Pending
+theorem storage_key_clone_w : type_of% (storage_key_clone key0) :=
+  storage_key_clone key0
+theorem borrow_error_clone_w : type_of% (borrow_error_clone .ProtectedProfile) :=
+  borrow_error_clone .ProtectedProfile
+theorem transmit_path_clone_w : type_of% (transmit_path_clone .Owned) :=
+  transmit_path_clone .Owned
+theorem transmit_error_clone_w : type_of% (transmit_error_clone .WrongPhase) :=
+  transmit_error_clone .WrongPhase
+theorem transmit_state_clone_w : type_of% (transmit_state_clone .Pending) :=
+  transmit_state_clone .Pending
+theorem native_profile_clone_w : type_of% (native_profile_clone .Plain) :=
+  native_profile_clone .Plain
+theorem access_branch_clone_w : type_of% (access_branch_clone .Value) :=
+  access_branch_clone .Value
+theorem admitted_extent_clone_w : type_of% (admitted_extent_clone .EqualExtent) :=
+  admitted_extent_clone .EqualExtent
+theorem verified_shape_clone_w : type_of% (verified_shape_clone .TopicValue) :=
+  verified_shape_clone .TopicValue
+theorem sharing_mode_clone_w : type_of% (sharing_mode_clone .OneWay) :=
+  sharing_mode_clone .OneWay
+theorem peer_compatibility_clone_w : type_of% (peer_compatibility_clone peer0) :=
+  peer_compatibility_clone peer0
+theorem writer_exclusion_clone_w : type_of% (writer_exclusion_clone .Exclusive) :=
+  writer_exclusion_clone .Exclusive
+theorem payload_presence_clone_w : type_of% (payload_presence_clone .Present) :=
+  payload_presence_clone .Present
+theorem writer_evidence_clone_w : type_of% (writer_evidence_clone ev0) :=
+  writer_evidence_clone ev0
+theorem direct_access_check_clone_w :
+    type_of% (direct_access_check_clone { peer := peer0, exclusion := .Exclusive }) :=
+  direct_access_check_clone { peer := peer0, exclusion := .Exclusive }
+theorem access_path_clone_w : type_of% (access_path_clone path0) :=
+  access_path_clone path0
 
 end UpWireNativeCore.Witness

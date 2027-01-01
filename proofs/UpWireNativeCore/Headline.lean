@@ -6,7 +6,7 @@ import UpWireNativeCore.Wire
 
 Every semantic operation and derived `PartialEq::eq` implementation of crate `up-wire-native`
 present in the Charon/Aeneas extraction returns `ok r` without panicking and refines live
-`up-spec-lean4` `v0.12.0` (`6cf520378b293f505533ab382689bcccaa2a30d8`,
+`up-spec-lean4` `v0.12.1` (`ef16835a8a83b422f54e35fefe436079d826e693`,
 `UPProtocol.Spec.Wires.{Native,Lease,Profile,Rpc}` and `UPProtocol.Spec.Profile.Wires.Native`),
 with zero shadow specs, zero `Anchors.lean` wrappers, and zero `set_option` overrides.
 
