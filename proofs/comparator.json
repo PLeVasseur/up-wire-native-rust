@@ -30,7 +30,6 @@
     "UpWireNativeContract.native_profile_write_branch_refines",
     "UpWireNativeContract.admitted_extent_branch_refines",
     "UpWireNativeContract.native_profile_select_refines",
-    "UpWireNativeContract.native_wire_precopy_refines",
     "UpWireNativeContract.pending_arrival_postcopy_refines",
     "UpWireNativeContract.native_wire_preflight_refines",
     "UpWireNativeContract.screened_arrival_preflight_refines",
