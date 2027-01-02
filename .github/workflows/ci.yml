@@ -227,7 +227,7 @@ jobs:
   lean:
     if: github.event_name != 'pull_request_target'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -241,8 +241,28 @@ jobs:
           path: tools
           persist-credentials: false
 
+      - name: Validate pull_request base SHA (fail-closed)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$PR_BASE_SHA" =~ ^0{40}$ ]]; then
+            echo "::error::Invalid or missing pull_request.base.sha: '${PR_BASE_SHA}'"
+            exit 1
+          fi
+
+      - name: Checkout PR base commit
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
       # Cache elan toolchains, Aeneas backend, and fetched Lake packages only;
-      # omit repo/proofs/.lake/build so stale .olean files never leak.
+      # omit .lake/build so stale .olean files never leak.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -250,12 +270,24 @@ jobs:
             aeneas
             repo/proofs/.lake/packages
           key: >-
-            lean-native-${{ runner.os }}-${{ runner.arch }}-${{
+            lean-native-${{ runner.os }}-${{ runner.arch }}-nightly-2026.12.21-6aaefc2-${{
             hashFiles('repo/proofs/lean-toolchain', 'repo/proofs/lakefile.toml',
             'repo/proofs/lake-manifest.json', 'repo/proofs/SPEC_PIN.json',
             'tools/UpLeanCheck/lean-toolchain') }}
 
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'pull_request'
+        with:
+          path: |
+            base/proofs/.lake/packages
+          key: >-
+            lean-native-base-${{ runner.os }}-${{ runner.arch }}-nightly-2026.12.21-6aaefc2-${{
+            hashFiles('base/proofs/lean-toolchain', 'base/proofs/lakefile.toml',
+            'base/proofs/lake-manifest.json', 'base/proofs/SPEC_PIN.json') }}
+
       - name: Install elan, Lean toolchains, and pinned Aeneas backend
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -295,6 +327,12 @@ jobs:
           if [ "$tools_tc" != "$proj_tc" ]; then
             elan toolchain install "$tools_tc"
           fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base_tc="$(tr -d '[:space:]' <base/proofs/lean-toolchain)"
+            if [ "$base_tc" != "$proj_tc" ] && [ "$base_tc" != "$tools_tc" ]; then
+              elan toolchain install "$base_tc"
+            fi
+          fi
           elan default "$proj_tc"
           printf '%s\n' "$HOME/.elan/bin" >>"$GITHUB_PATH"
           if [ ! -f aeneas/backends/lean/lakefile.lean ]; then
@@ -307,7 +345,97 @@ jobs:
             tar -xzf "$tmp/aeneas.tgz" -C aeneas --no-same-owner --no-same-permissions
           fi
 
-      - name: Build proofs, run up-lean-check, Nanoda replay, paranoid 6-kernel & comparator checks
+      - name: Validate comparator configs (definition_names == [])
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.definition_names == []' repo/proofs/comparator.json >/dev/null
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            jq -e '.definition_names == []' base/proofs/comparator.json >/dev/null
+          fi
+
+      - name: Fetch PR-base Lake cache and verify base SPEC_PIN.json
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd base/proofs
+            env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
+              -u LAKE_OVERRIDE_LEAN -u LEAN \
+              -u LAKE_NO_CACHE -u LAKE_ARTIFACT_CACHE -u LAKE_RESTORE_ARTIFACTS \
+              lake -f lakefile.toml exe cache get
+          )
+          base_spec_dir="$(cd base/proofs/.lake/packages/up-spec-lean4 && pwd)"
+          base_pinned_commit="$(jq -r '.commit' base/proofs/SPEC_PIN.json)"
+          base_pinned_tree="$(jq -r '.tree' base/proofs/SPEC_PIN.json)"
+          if [[ ! "$base_pinned_commit" =~ ^[0-9a-f]{40}$ ]] || [[ "$base_pinned_commit" =~ ^0{40}$ ]]; then
+            echo "::error::Invalid PR-base SPEC_PIN.json commit: '${base_pinned_commit}'"
+            exit 1
+          fi
+          if [[ ! "$base_pinned_tree" =~ ^[0-9a-f]{40}$ ]] || [[ "$base_pinned_tree" =~ ^0{40}$ ]]; then
+            echo "::error::Invalid PR-base SPEC_PIN.json tree: '${base_pinned_tree}'"
+            exit 1
+          fi
+          base_actual_commit="$(git -C "$base_spec_dir" rev-parse HEAD)"
+          base_actual_tree="$(git -C "$base_spec_dir" rev-parse 'HEAD^{tree}')"
+          if [ "$base_actual_commit" != "$base_pinned_commit" ] || [ "$base_actual_tree" != "$base_pinned_tree" ]; then
+            echo "::error::PR-base up-spec-lean4 mismatch: expected ${base_pinned_commit}/${base_pinned_tree}, got ${base_actual_commit}/${base_actual_tree}"
+            exit 1
+          fi
+
+      - name: Build PR-base frozen UpWireNativeContract (before candidate build)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd base/proofs
+            env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
+              -u LAKE_OVERRIDE_LEAN -u LEAN \
+              lake -f lakefile.toml --no-cache --wfail build UpWireNativeContract
+          )
+
+      - name: Export PR-base frozen comparator challenge (before candidate build)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_spec_dir="$(cd base/proofs/.lake/packages/up-spec-lean4 && pwd)"
+          base_sysroot="$(cd base/proofs && lean --print-prefix)"
+          base_leanexport="${base_sysroot}/bin/leanexport"
+          if [ ! -x "$base_leanexport" ]; then
+            echo "::error::Missing leanexport in ${base_sysroot}/bin"
+            exit 1
+          fi
+          base_lean_path="$(
+            cd base/proofs
+            env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
+              -u LAKE_OVERRIDE_LEAN -u LEAN \
+              lake -f lakefile.toml env printenv LEAN_PATH
+          )"
+          base_export_lean_path="${base_spec_dir}/.lake/build/lib/lean:${base_lean_path}"
+          comparator_builtins=(
+            Quot Quot.mk Quot.lift Quot.ind
+            Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble
+            Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight
+            String.ofList Char.ofNat List eagerReduce Nat String String.mk Char
+            optParam autoParam semiOutParam outParam
+          )
+          mapfile -t base_thms < <(jq -r '.theorem_names[]' base/proofs/comparator.json)
+          mapfile -t base_axioms < <(jq -r '.permitted_axioms[]' base/proofs/comparator.json)
+          if [ "${#base_thms[@]}" -eq 0 ]; then
+            echo "::error::base/proofs/comparator.json declares zero theorem_names"
+            exit 1
+          fi
+          mkdir -p "${RUNNER_TEMP}/frozen-base"
+          LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$base_export_lean_path" "$base_leanexport" UpWireNativeContract -- \
+            "${comparator_builtins[@]}" "${base_axioms[@]}" "${base_thms[@]}" \
+            >"${RUNNER_TEMP}/frozen-base/challenge.ndjson"
+
+      - name: Build candidate proofs, run up-lean-check, Nanoda replay, and paranoid 6-kernel check
         shell: bash
         run: |
           set -euo pipefail
@@ -319,10 +447,10 @@ jobs:
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
               -u LAKE_NO_CACHE -u LAKE_ARTIFACT_CACHE -u LAKE_RESTORE_ARTIFACTS \
-              lake exe cache get
+              lake -f lakefile.toml exe cache get
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
-              lake --no-cache --wfail build
+              lake -f lakefile.toml --no-cache --wfail build
           )
           (
             cd tools/UpLeanCheck
@@ -333,9 +461,19 @@ jobs:
 
           spec_dir="$(cd repo/proofs/.lake/packages/up-spec-lean4 && pwd)"
           pinned_commit="$(jq -r '.commit' repo/proofs/SPEC_PIN.json)"
+          pinned_tree="$(jq -r '.tree' repo/proofs/SPEC_PIN.json)"
+          if [[ ! "$pinned_commit" =~ ^[0-9a-f]{40}$ ]] || [[ "$pinned_commit" =~ ^0{40}$ ]]; then
+            echo "::error::Invalid candidate SPEC_PIN.json commit: '${pinned_commit}'"
+            exit 1
+          fi
+          if [[ ! "$pinned_tree" =~ ^[0-9a-f]{40}$ ]] || [[ "$pinned_tree" =~ ^0{40}$ ]]; then
+            echo "::error::Invalid candidate SPEC_PIN.json tree: '${pinned_tree}'"
+            exit 1
+          fi
           actual_commit="$(git -C "$spec_dir" rev-parse HEAD)"
-          if [ "$actual_commit" != "$pinned_commit" ]; then
-            echo "::error::up-spec-lean4 commit mismatch: expected $pinned_commit, got $actual_commit"
+          actual_tree="$(git -C "$spec_dir" rev-parse 'HEAD^{tree}')"
+          if [ "$actual_commit" != "$pinned_commit" ] || [ "$actual_tree" != "$pinned_tree" ]; then
+            echo "::error::Candidate up-spec-lean4 mismatch: expected ${pinned_commit}/${pinned_tree}, got ${actual_commit}/${actual_tree}"
             exit 1
           fi
 
@@ -347,7 +485,7 @@ jobs:
             cd repo/proofs
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
-              lake env ../../tools/UpLeanCheck/.lake/build/bin/up-lean-check proofs \
+              lake -f lakefile.toml env ../../tools/UpLeanCheck/.lake/build/bin/up-lean-check proofs \
                 --spec "$spec_dir" \
                 --project . \
                 --non-neutral \
@@ -380,7 +518,7 @@ jobs:
             cd repo/proofs
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
-              lake env printenv LEAN_PATH
+              lake -f lakefile.toml env printenv LEAN_PATH
           )"
           export_lean_path="${spec_dir}/.lake/build/lib/lean:${proj_lean_path}"
 
@@ -401,28 +539,107 @@ jobs:
           EOF
           "$nanoda_bin" "$tmp/nanoda.json" <"$export_ndjson"
 
-          # GitHub ubuntu-24.04 AppArmor blocks unprivileged bwrap network loopback
-          # (`bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`). Run
-          # `--inadvisably-no-sandbox` inside the ephemeral GitHub runner VM only;
-          # local runs keep default bwrap sandboxing.
+          # Keep `--inadvisably-no-sandbox` inside the ephemeral GitHub runner VM for
+          # this pilot so base comparison is validated independently of the runner
+          # AppArmor bwrap profile; local runs keep default bwrap sandboxing.
           (
             cd repo/proofs
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
-              lake check --from-export="$export_ndjson" --paranoid --inadvisably-no-sandbox
+              lake -f lakefile.toml check --from-export="$export_ndjson" --paranoid --inadvisably-no-sandbox
           )
           rm -f "$export_ndjson"
 
-          # Proof-statement air-gap (`lake comparator`): build standalone challenge
-          # contract `UpWireNativeContract` (outside `defaultTargets` and
-          # `UpWireNativeCoreAllProofs`) and verify frozen statements match proved
-          # `UpWireNativeCoreAllProofs` across all 6 kernels.
+      - name: Run PR-base frozen comparator (base contract vs candidate proofs)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+
+          spec_dir="$(cd repo/proofs/.lake/packages/up-spec-lean4 && pwd)"
+          sysroot="$(cd repo/proofs && lean --print-prefix)"
+          leanexport="${sysroot}/bin/leanexport"
+          if [ ! -x "$leanexport" ]; then
+            echo "::error::Missing leanexport in ${sysroot}/bin"
+            exit 1
+          fi
+          proj_lean_path="$(
+            cd repo/proofs
+            env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
+              -u LAKE_OVERRIDE_LEAN -u LEAN \
+              lake -f lakefile.toml env printenv LEAN_PATH
+          )"
+          export_lean_path="${spec_dir}/.lake/build/lib/lean:${proj_lean_path}"
+
+          comparator_builtins=(
+            Quot Quot.mk Quot.lift Quot.ind
+            Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble
+            Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight
+            String.ofList Char.ofNat List eagerReduce Nat String String.mk Char
+            optParam autoParam semiOutParam outParam
+          )
+          mapfile -t base_thms < <(jq -r '.theorem_names[]' base/proofs/comparator.json)
+          mapfile -t base_axioms < <(jq -r '.permitted_axioms[]' base/proofs/comparator.json)
+          base_config="$(cd base/proofs && pwd)/comparator.json"
+          base_challenge="${RUNNER_TEMP}/frozen-base/challenge.ndjson"
+          if [ ! -s "$base_challenge" ]; then
+            echo "::error::Missing PR-base frozen challenge export at ${base_challenge}"
+            exit 1
+          fi
+
+          LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$export_lean_path" "$leanexport" UpWireNativeCoreAllProofs -- \
+            "${comparator_builtins[@]}" "${base_axioms[@]}" "${base_thms[@]}" \
+            >"$tmp/candidate-solution.ndjson"
+
+          (
+            cd base/proofs
+            env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
+              -u LAKE_OVERRIDE_LEAN -u LEAN \
+              lake -f lakefile.toml comparator --config "$base_config" \
+                --challenge-from-export "$base_challenge" \
+                --solution-from-export "$tmp/candidate-solution.ndjson" \
+                --paranoid --inadvisably-no-sandbox
+          )
+          rm -rf -- "${RUNNER_TEMP}/frozen-base"
+
+      - name: Run candidate-vs-own-contract comparator (new theorems and non-PR events)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "Running candidate-vs-own-contract comparator to cover any newly added theorems alongside the PR-base frozen comparator."
+          else
+            echo "Running candidate-vs-own-contract comparator only (no PR base commit on event '${EVENT_NAME}')."
+          fi
+
+          spec_dir="$(cd repo/proofs/.lake/packages/up-spec-lean4 && pwd)"
+          sysroot="$(cd repo/proofs && lean --print-prefix)"
+          leanexport="${sysroot}/bin/leanexport"
+          if [ ! -x "$leanexport" ]; then
+            echo "::error::Missing leanexport in ${sysroot}/bin"
+            exit 1
+          fi
           (
             cd repo/proofs
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
-              lake --no-cache --wfail build UpWireNativeContract
+              lake -f lakefile.toml --no-cache --wfail build UpWireNativeContract
           )
+          proj_lean_path="$(
+            cd repo/proofs
+            env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
+              -u LAKE_OVERRIDE_LEAN -u LEAN \
+              lake -f lakefile.toml env printenv LEAN_PATH
+          )"
+          export_lean_path="${spec_dir}/.lake/build/lib/lean:${proj_lean_path}"
+
           comparator_builtins=(
             Quot Quot.mk Quot.lift Quot.ind
             Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble
@@ -432,6 +649,10 @@ jobs:
           )
           mapfile -t comp_thms < <(jq -r '.theorem_names[]' repo/proofs/comparator.json)
           mapfile -t comp_axioms < <(jq -r '.permitted_axioms[]' repo/proofs/comparator.json)
+          if [ "${#comp_thms[@]}" -eq 0 ]; then
+            echo "::error::repo/proofs/comparator.json declares zero theorem_names"
+            exit 1
+          fi
           LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$export_lean_path" "$leanexport" UpWireNativeContract -- \
             "${comparator_builtins[@]}" "${comp_axioms[@]}" "${comp_thms[@]}" \
             >"$tmp/comparator-challenge.ndjson"
@@ -442,7 +663,7 @@ jobs:
             cd repo/proofs
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
-              lake comparator --config comparator.json \
+              lake -f lakefile.toml comparator --config comparator.json \
                 --challenge-from-export "$tmp/comparator-challenge.ndjson" \
                 --solution-from-export "$tmp/comparator-solution.ndjson" \
                 --paranoid --inadvisably-no-sandbox
@@ -460,7 +681,7 @@ jobs:
             cd repo/proofs
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
-              lake --no-cache --wfail build up-wire-native-drt
+              lake -f lakefile.toml --no-cache --wfail build up-wire-native-drt
           )
 
           drt_manifest="repo/verification/diagnostics/drt/Cargo.toml"
@@ -473,7 +694,14 @@ jobs:
 
       - name: Record mandatory disclosures
         if: always()
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
-          printf '### lean\n> %s\n' "$UP_DISCLOSURES" \
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            mode="PR-base frozen comparator + candidate-vs-own-contract comparator"
+          else
+            mode="candidate-vs-own-contract comparator only (no PR base on ${EVENT_NAME})"
+          fi
+          printf '### lean (%s)\n> %s\n' "$mode" "$UP_DISCLOSURES" \
             >>"${GITHUB_STEP_SUMMARY:-/dev/null}"

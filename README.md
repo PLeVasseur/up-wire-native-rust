@@ -47,7 +47,7 @@ and the physical storage ledger remain the caller's responsibility.
 | `verification/diagnostics/ui-tests/` | Compile-fail `trybuild` tests enforcing private constructors/fields, move-only custody, no-value-view-before-CRC, no padding-dependent equality, and zero-copy lifetime isolation. |
 | `verification/elf/` | Bare-metal ELF audit probe (`up_audit_entry`) and QEMU smoke vectors (`up_smoke`) audited via `up-elf-check`. |
 | `deny.toml` | Stock `cargo-deny` policy (advisories, licenses, bans, sources). |
-| `.github/workflows/ci.yml` | SHA-pinned stock Cargo, `cargo-deny`, 5-ISA `up-elf-check` + QEMU smoke, Lake proof build, `up-lean-check`, `nanoda_bin` hard-error replay, theorem-scoped `lake check --paranoid` multi-kernel replay, and Rust-vs-Lean DRT cross-check. |
+| `.github/workflows/ci.yml` | SHA-pinned stock Cargo, `cargo-deny`, 5-ISA `up-elf-check` + QEMU smoke, Lake proof build, `up-lean-check`, `nanoda_bin` hard-error replay, theorem-scoped `lake check --paranoid` multi-kernel replay, PR-base frozen `lake comparator` (and candidate-vs-own-contract check on non-PR events), and Rust-vs-Lean DRT cross-check. |
 
 ## Verification
 
