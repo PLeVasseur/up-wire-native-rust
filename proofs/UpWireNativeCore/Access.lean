@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import UpWireNativeCore.Layout
+import UpWireNativeCore.E2e
 
 /-!
 # `view` and `copy_plan`: trust, storage, access paths and the copy trace
@@ -222,6 +223,110 @@ theorem judged_address_refines (p : view.AccessPath) (rf : view.ArrivalFrame) (a
   cases p with
   | Direct q => exact ⟨rf.base, rfl, by simp [judgedAddress, hp, absPath, hf.1]⟩
   | PrivateCopy c => exact ⟨c.destination, rfl, by simp [judgedAddress, hp, absPath]⟩
+
+theorem judged_storage_refines (p : view.AccessPath) (rf : view.ArrivalFrame) (a : Agreement) (f : Frame)
+    (hp : a.path = absPath p) (hf : FrameOf rf f) :
+    ∃ r, view.AccessPath.impl.judged_storage p rf = ok r ∧
+      r.1.val = judgedAddress a f ∧
+      r.2.val = match a.path with | .direct _ => f.capacity | .copy _ cap _ _ => cap := by
+  cases p with
+  | Direct q => exact ⟨(rf.base, rf.capacity), rfl, by simp [judgedAddress, hp, absPath, hf.1],
+      by simp [hp, absPath, hf.2.1]⟩
+  | PrivateCopy c => exact ⟨(c.destination, c.capacity), rfl, by simp [judgedAddress, hp, absPath],
+      by simp [hp, absPath]⟩
+
+/-! ## `ArrivalFrame` construction from `up-core` `LeaseEvidence` and getters -/
+
+theorem arrival_frame_from_lease_evidence_refines (ev : up_core.frame.LeaseEvidence)
+    (payload_len : U64) (presence : view.PayloadPresence) (encoding_id : U16)
+    (writer : Option view.WriterEvidence) :
+    ∃ r, view.ArrivalFrame.impl.from_lease_evidence ev payload_len presence encoding_id writer = ok r ∧
+      match r with
+      | .Ok rf =>
+          ev.payload_base.val ≠ 0 ∧
+          0 < ev.payload_align.val ∧
+          (ev.payload_align.val &&& (ev.payload_align.val - 1)) = 0 ∧
+          ev.initialized_len.val ≤ ev.extent.val ∧
+          (ev.payload_base.val &&& (ev.payload_align.val - 1)) = 0 ∧
+          ev.payload_base.val + ev.extent.val ≤ Usize.max ∧
+          rf.base.val = ev.payload_base.val ∧
+          rf.capacity.val = ev.extent.val ∧
+          rf.initialized.val = ev.initialized_len.val ∧
+          rf.generation = ev.generation ∧
+          rf.payload_len = payload_len ∧
+          rf.presence = presence ∧
+          rf.exclusion = (match ev.access_class with | .Held => .Exclusive | .SourceAccess => .Shared) ∧
+          rf.encoding_id = encoding_id ∧
+          rf.writer = writer
+      | .Err e =>
+          absRefusal e = some .storage ∧
+          (ev.payload_base.val = 0 ∨
+            ¬ (0 < ev.payload_align.val ∧
+               (ev.payload_align.val &&& (ev.payload_align.val - 1)) = 0 ∧
+               ev.initialized_len.val ≤ ev.extent.val ∧
+               (ev.payload_base.val &&& (ev.payload_align.val - 1)) = 0 ∧
+               ev.payload_base.val + ev.extent.val ≤ Usize.max)) := by
+  unfold view.ArrivalFrame.impl.from_lease_evidence
+  by_cases h0 : ev.payload_base = 0#usize
+  · simp only [h0, ↓reduceIte]
+    exact ⟨.Err .Storage, rfl, rfl, Or.inl rfl⟩
+  · have h0v : ev.payload_base.val ≠ 0 := fun h => h0 (UScalar.eq_of_val_eq (by simpa using h))
+    simp only [h0, ↓reduceIte, lease_evidence_is_valid_eq, h0v, false_or, bind_ok]
+    by_cases hv : 0 < ev.payload_align.val ∧
+        (ev.payload_align.val &&& (ev.payload_align.val - 1)) = 0 ∧
+        ev.initialized_len.val ≤ ev.extent.val ∧
+        (ev.payload_base.val &&& (ev.payload_align.val - 1)) = 0 ∧
+        ev.payload_base.val + ev.extent.val ≤ Usize.max
+    · have hdec : decide (0 < ev.payload_align.val ∧
+          (ev.payload_align.val &&& (ev.payload_align.val - 1)) = 0 ∧
+          ev.initialized_len.val ≤ ev.extent.val ∧
+          (ev.payload_base.val &&& (ev.payload_align.val - 1)) = 0 ∧
+          ev.payload_base.val + ev.extent.val ≤ Usize.max) = true := decide_eq_true hv
+      rw [hdec]
+      simp only [↓reduceIte, usize_to_u64_eq, u32_to_u64_eq, bind_ok]
+      cases ev.access_class <;> (
+        simp only [bind_ok]
+        exact ⟨.Ok _, rfl, h0v, hv.1, hv.2.1, hv.2.2.1, hv.2.2.2.1, hv.2.2.2.2,
+          cast_u64_usize _, from_u64_u32_val _, from_u64_u32_val _, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+    · have hdec : decide (0 < ev.payload_align.val ∧
+          (ev.payload_align.val &&& (ev.payload_align.val - 1)) = 0 ∧
+          ev.initialized_len.val ≤ ev.extent.val ∧
+          (ev.payload_base.val &&& (ev.payload_align.val - 1)) = 0 ∧
+          ev.payload_base.val + ev.extent.val ≤ Usize.max) = false := decide_eq_false hv
+      rw [hdec]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      exact ⟨.Err .Storage, rfl, rfl, hv⟩
+
+theorem arrival_frame_base_refines (rf : view.ArrivalFrame) (f : Frame) (hf : FrameOf rf f) :
+    ∃ v, view.ArrivalFrame.impl.base rf = ok v ∧ v.val = f.base := ⟨_, rfl, hf.1.symm⟩
+
+theorem arrival_frame_capacity_refines (rf : view.ArrivalFrame) (f : Frame) (hf : FrameOf rf f) :
+    ∃ v, view.ArrivalFrame.impl.capacity rf = ok v ∧ v.val = f.capacity := ⟨_, rfl, hf.2.1.symm⟩
+
+theorem arrival_frame_initialized_refines (rf : view.ArrivalFrame) (f : Frame) (hf : FrameOf rf f) :
+    ∃ v, view.ArrivalFrame.impl.initialized rf = ok v ∧ v.val = f.initialized := ⟨_, rfl, hf.2.2.1.symm⟩
+
+theorem arrival_frame_generation_refines (rf : view.ArrivalFrame) (f : Frame) (hf : FrameOf rf f) :
+    ∃ v, view.ArrivalFrame.impl.generation rf = ok v ∧ v.val = f.generation := ⟨_, rfl, hf.2.2.2.1.symm⟩
+
+theorem arrival_frame_payload_len_refines (rf : view.ArrivalFrame) (f : Frame) (hf : FrameOf rf f) :
+    ∃ v, view.ArrivalFrame.impl.payload_len rf = ok v ∧ v.val = f.packet.bytes.length :=
+  ⟨_, rfl, hf.2.2.2.2.1.symm⟩
+
+theorem arrival_frame_presence_refines (rf : view.ArrivalFrame) (f : Frame) (hf : FrameOf rf f) :
+    ∃ v, view.ArrivalFrame.impl.presence rf = ok v ∧ presentB v = f.packet.present :=
+  ⟨_, rfl, hf.2.2.2.2.2.1.symm⟩
+
+theorem arrival_frame_exclusion_refines (rf : view.ArrivalFrame) (f : Frame) (hf : FrameOf rf f) :
+    ∃ v, view.ArrivalFrame.impl.exclusion rf = ok v ∧ exclusiveB v = f.exclusive :=
+  ⟨_, rfl, hf.2.2.2.2.2.2.1.symm⟩
+
+theorem arrival_frame_encoding_id_refines (rf : view.ArrivalFrame) (f : Frame) (hf : FrameOf rf f) :
+    ∃ v, view.ArrivalFrame.impl.encoding_id rf = ok v ∧ v.val = f.packet.encoding :=
+  ⟨_, rfl, hf.2.2.2.2.2.2.2.symm⟩
+
+theorem arrival_frame_writer_refines (rf : view.ArrivalFrame) :
+    ∃ v, view.ArrivalFrame.impl.writer rf = ok v ∧ v = rf.writer := ⟨_, rfl, rfl⟩
 
 /-! ## Copy trace (`Native.copyTrace`) -/
 

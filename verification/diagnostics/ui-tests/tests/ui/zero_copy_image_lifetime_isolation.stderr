@@ -1,58 +1,82 @@
 error[E0597]: `payload` does not live long enough
-  --> tests/ui/zero_copy_image_lifetime_isolation.rs:62:31
+  --> tests/ui/zero_copy_image_lifetime_isolation.rs:68:31
    |
-60 |     let escaped = {
+66 |     let escaped = {
    |         ------- borrow later stored here
-61 |         let payload = [0u8; 24];
+67 |         let payload = [0u8; 24];
    |             ------- binding `payload` declared here
-62 |         wire.preflight(frame, &payload).unwrap()
+68 |         wire.preflight(frame, &payload).unwrap()
    |                               ^^^^^^^^ borrowed value does not live long enough
-63 |     };
+69 |     };
    |     - `payload` dropped here while still borrowed
 
 error[E0597]: `payload` does not live long enough
-  --> tests/ui/zero_copy_image_lifetime_isolation.rs:70:46
+  --> tests/ui/zero_copy_image_lifetime_isolation.rs:76:46
    |
-68 |     let escaped_slice: &[u8] = {
+74 |     let escaped_slice: &[u8] = {
    |         ------------- borrow later stored here
-69 |         let payload = [0u8; 24];
+75 |         let payload = [0u8; 24];
    |             ------- binding `payload` declared here
-70 |         let admitted = wire.preflight(frame, &payload).unwrap();
+76 |         let admitted = wire.preflight(frame, &payload).unwrap();
    |                                              ^^^^^^^^ borrowed value does not live long enough
-71 |         admitted.image()
-72 |     };
+77 |         admitted.plain_image().unwrap()
+78 |     };
    |     - `payload` dropped here while still borrowed
 
 error[E0506]: cannot assign to `payload[_]` because it is borrowed
-  --> tests/ui/zero_copy_image_lifetime_isolation.rs:79:5
+  --> tests/ui/zero_copy_image_lifetime_isolation.rs:85:5
    |
-78 |     let admitted = wire.preflight(frame, &payload).unwrap();
+84 |     let admitted = wire.preflight(frame, &payload).unwrap();
    |                                          -------- `payload[_]` is borrowed here
-79 |     payload[0] = 0xff;
+85 |     payload[0] = 0xff;
    |     ^^^^^^^^^^^^^^^^^ `payload[_]` is assigned to here but it was already borrowed
-80 |     let _ = admitted.image()[0];
+86 |     let _ = admitted.plain_image().unwrap()[0];
    |             -------- borrow later used here
 
-error[E0597]: `staged` does not live long enough
-  --> tests/ui/zero_copy_image_lifetime_isolation.rs:87:9
+error[E0597]: `payload` does not live long enough
+  --> tests/ui/zero_copy_image_lifetime_isolation.rs:93:46
    |
-85 |     let escaped_view: &[u8] = {
-   |         ------------ borrow later stored here
-86 |         let staged = StagingBuffer::stage(&[0u8; STAGED_HEADER_LEN]).unwrap();
-   |             ------ binding `staged` declared here
-87 |         staged.image()
-   |         ^^^^^^ borrowed value does not live long enough
-88 |     };
-   |     - `staged` dropped here while still borrowed
+91 |     let escaped = {
+   |         ------- borrow later stored here
+92 |         let payload = [0u8; 56];
+   |             ------- binding `payload` declared here
+93 |         let admitted = wire.preflight(frame, &payload).unwrap();
+   |                                              ^^^^^^^^ borrowed value does not live long enough
+94 |         NativeLease::issue_protected(admitted).unwrap()
+95 |     };
+   |     - `payload` dropped here while still borrowed
+
+error[E0506]: cannot assign to `payload[_]` because it is borrowed
+   --> tests/ui/zero_copy_image_lifetime_isolation.rs:103:5
+    |
+101 |     let admitted = wire.preflight(frame, &payload).unwrap();
+    |                                          -------- `payload[_]` is borrowed here
+102 |     let lease = NativeLease::issue_protected(admitted).unwrap();
+103 |     payload[0] = 0xff;
+    |     ^^^^^^^^^^^^^^^^^ `payload[_]` is assigned to here but it was already borrowed
+104 |     let _ = lease.span(0);
+    |             ----- borrow later used here
+
+error[E0597]: `staged` does not live long enough
+   --> tests/ui/zero_copy_image_lifetime_isolation.rs:111:9
+    |
+109 |     let escaped_view: &[u8] = {
+    |         ------------ borrow later stored here
+110 |         let staged = StagingBuffer::stage(&[0u8; STAGED_HEADER_LEN]).unwrap();
+    |             ------ binding `staged` declared here
+111 |         staged.image()
+    |         ^^^^^^ borrowed value does not live long enough
+112 |     };
+    |     - `staged` dropped here while still borrowed
 
 error[E0505]: cannot move out of `staged` because it is borrowed
-  --> tests/ui/zero_copy_image_lifetime_isolation.rs:95:10
-   |
-93 |     let staged = StagingBuffer::stage(&[0u8; STAGED_HEADER_LEN]).unwrap();
-   |         ------ binding `staged` declared here
-94 |     let view = staged.image();
-   |                ------ borrow of `staged` occurs here
-95 |     drop(staged);
-   |          ^^^^^^ move out of `staged` occurs here
-96 |     let _ = view.len();
-   |             ---- borrow later used here
+   --> tests/ui/zero_copy_image_lifetime_isolation.rs:119:10
+    |
+117 |     let staged = StagingBuffer::stage(&[0u8; STAGED_HEADER_LEN]).unwrap();
+    |         ------ binding `staged` declared here
+118 |     let view = staged.image();
+    |                ------ borrow of `staged` occurs here
+119 |     drop(staged);
+    |          ^^^^^^ move out of `staged` occurs here
+120 |     let _ = view.len();
+    |             ---- borrow later used here

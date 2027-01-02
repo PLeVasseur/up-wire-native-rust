@@ -22,54 +22,1104 @@ set_option maxRecDepth 2048
 
 namespace UpWireNativeCore
 
-/-- [up_wire_native::arrival::{impl core::clone::Clone for up_wire_native::arrival::SenderMembership}::clone]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 17:15-17:20
+/-- [up_core::frame::{up_core::frame::LeaseEvidence}::is_valid]:
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/frame.rs', lines 998:4-998:39
+    Name pattern: [up_core::frame::{up_core::frame::LeaseEvidence}::is_valid]
     Visibility: public -/
-def arrival.SenderMembership.Insts.CoreCloneClone.clone
-  (self : arrival.SenderMembership) : Result arrival.SenderMembership := do
+@[rust_fun "up_core::frame::{up_core::frame::LeaseEvidence}::is_valid"]
+def up_core.frame.LeaseEvidence.impl.is_valid
+  (self : up_core.frame.LeaseEvidence) : Result Bool := do
+  let align_ok ←
+    if self.payload_align != 0#u32
+    then
+      do
+      let i ← lift (core.num.U32.wrapping_sub self.payload_align 1#u32)
+      let i1 ← lift (self.payload_align &&& i)
+      ok (i1 = 0#u32)
+    else ok false
+  let base_ok ←
+    if self.payload_base = 0#usize
+    then ok true
+    else
+      do
+      let i ← lift (UScalar.cast .Usize self.payload_align)
+      let align_mask ← lift (core.num.Usize.wrapping_sub i 1#usize)
+      let i1 ← lift (self.payload_base &&& align_mask)
+      if i1 = 0#usize
+      then
+        let i2 ← lift (UScalar.cast .Usize self.extent)
+        let o ← lift (Usize.checked_add self.payload_base i2)
+        ok (core.option.Option.is_some o)
+      else ok false
+  if align_ok
+  then if self.initialized_len <= self.extent
+       then ok base_ok
+       else ok false
+  else ok false
+
+/-- [up_core::status::{up_core::status::UCode}::from_i32]:
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/status.rs', lines 200:4-200:51
+    Name pattern: [up_core::status::{up_core::status::UCode}::from_i32]
+    Visibility: public -/
+@[rust_fun "up_core::status::{up_core::status::UCode}::from_i32"]
+def up_core.status.UCode.impl.from_i32
+  (raw : Std.I32) : Result (Option up_core.status.UCode) := do
+  match raw with
+  | 0#iscalar => ok (some up_core.status.UCode.Ok)
+  | 1#iscalar => ok (some up_core.status.UCode.Cancelled)
+  | 2#iscalar => ok (some up_core.status.UCode.Unknown)
+  | 3#iscalar => ok (some up_core.status.UCode.InvalidArgument)
+  | 4#iscalar => ok (some up_core.status.UCode.DeadlineExceeded)
+  | 5#iscalar => ok (some up_core.status.UCode.NotFound)
+  | 6#iscalar => ok (some up_core.status.UCode.AlreadyExists)
+  | 7#iscalar => ok (some up_core.status.UCode.PermissionDenied)
+  | 8#iscalar => ok (some up_core.status.UCode.ResourceExhausted)
+  | 9#iscalar => ok (some up_core.status.UCode.FailedPrecondition)
+  | 10#iscalar => ok (some up_core.status.UCode.Aborted)
+  | 11#iscalar => ok (some up_core.status.UCode.OutOfRange)
+  | 12#iscalar => ok (some up_core.status.UCode.Unimplemented)
+  | 13#iscalar => ok (some up_core.status.UCode.Internal)
+  | 14#iscalar => ok (some up_core.status.UCode.Unavailable)
+  | 15#iscalar => ok (some up_core.status.UCode.DataLoss)
+  | 16#iscalar => ok (some up_core.status.UCode.Unauthenticated)
+  | _ => ok none
+
+/-- [up_core::status::{up_core::status::UCode}::is_ok]:
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/status.rs', lines 232:4-232:36
+    Name pattern: [up_core::status::{up_core::status::UCode}::is_ok]
+    Visibility: public -/
+@[rust_fun "up_core::status::{up_core::status::UCode}::is_ok"]
+def up_core.status.UCode.impl.is_ok
+  (self : up_core.status.UCode) : Result Bool := do
+  match self with
+  | up_core.status.UCode.Ok => ok true
+  | up_core.status.UCode.Cancelled => ok false
+  | up_core.status.UCode.Unknown => ok false
+  | up_core.status.UCode.InvalidArgument => ok false
+  | up_core.status.UCode.DeadlineExceeded => ok false
+  | up_core.status.UCode.NotFound => ok false
+  | up_core.status.UCode.AlreadyExists => ok false
+  | up_core.status.UCode.PermissionDenied => ok false
+  | up_core.status.UCode.ResourceExhausted => ok false
+  | up_core.status.UCode.FailedPrecondition => ok false
+  | up_core.status.UCode.Aborted => ok false
+  | up_core.status.UCode.OutOfRange => ok false
+  | up_core.status.UCode.Unimplemented => ok false
+  | up_core.status.UCode.Internal => ok false
+  | up_core.status.UCode.Unavailable => ok false
+  | up_core.status.UCode.DataLoss => ok false
+  | up_core.status.UCode.Unauthenticated => ok false
+
+/-- [up_core::status::{up_core::status::UStatusCode}::raw_code]:
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/status.rs', lines 412:4-412:38
+    Name pattern: [up_core::status::{up_core::status::UStatusCode}::raw_code]
+    Visibility: public -/
+@[rust_fun "up_core::status::{up_core::status::UStatusCode}::raw_code"]
+def up_core.status.UStatusCode.impl.raw_code
+  (self : up_core.status.UStatusCode) : Result Std.I32 := do
+  ok self.raw
+
+/-- [up_core::status::{up_core::status::RefusalCode}::from_code]:
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/status.rs', lines 760:4-760:55
+    Name pattern: [up_core::status::{up_core::status::RefusalCode}::from_code]
+    Visibility: public -/
+@[rust_fun "up_core::status::{up_core::status::RefusalCode}::from_code"]
+def up_core.status.RefusalCode.impl.from_code
+  (code : up_core.status.UCode) :
+  Result (Option up_core.status.RefusalCode)
+  := do
+  let b ← up_core.status.UCode.impl.is_ok code
+  if b
+  then ok none
+  else ok (some { refused_code := code })
+
+/-- [up_wire_e2e::checksum::CRC64_XZ_POLYNOMIAL]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 8:0-8:34
+    Name pattern: [up_wire_e2e::checksum::CRC64_XZ_POLYNOMIAL]
+    Visibility: public -/
+@[global_simps, irreducible, rust_const
+  "up_wire_e2e::checksum::CRC64_XZ_POLYNOMIAL"]
+def up_wire_e2e.checksum.CRC64_XZ_POLYNOMIAL : Std.U64 :=
+  14514072000185962306#u64
+
+/-- [up_wire_e2e::checksum::U64_ALL_ONES]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 20:0-20:34
+    Name pattern: [up_wire_e2e::checksum::U64_ALL_ONES] -/
+@[global_simps, irreducible, rust_const "up_wire_e2e::checksum::U64_ALL_ONES"]
+def up_wire_e2e.checksum.U64_ALL_ONES : Std.U64 := 18446744073709551615#u64
+
+/-- [up_wire_e2e::checksum::usize_to_u64]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 105:0-105:53
+    Name pattern: [up_wire_e2e::checksum::usize_to_u64] -/
+@[rust_fun "up_wire_e2e::checksum::usize_to_u64"]
+def up_wire_e2e.checksum.usize_to_u64
+  (value : Std.Usize) : Result Std.U64 := do
+  ok (UScalar.cast .U64 value)
+
+/-- [up_wire_e2e::checksum::u8_to_u64]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 112:0-112:47
+    Name pattern: [up_wire_e2e::checksum::u8_to_u64] -/
+@[rust_fun "up_wire_e2e::checksum::u8_to_u64"]
+def up_wire_e2e.checksum.u8_to_u64 (value : Std.U8) : Result Std.U64 := do
+  ok (core.num.U64.from_be_bytes
+    (Array.make 8#usize [ 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, value ]))
+
+/-- [up_wire_e2e::checksum::u128_low_u8]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 143:0-143:50
+    Name pattern: [up_wire_e2e::checksum::u128_low_u8] -/
+@[rust_fun "up_wire_e2e::checksum::u128_low_u8"]
+def up_wire_e2e.checksum.u128_low_u8 (value : Std.U128) : Result Std.U8 := do
+  let a ← lift (core.num.U128.to_be_bytes value)
+  Array.index_usize a 15#usize
+
+/-- [up_wire_e2e::checksum::u128_low_u16]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 151:0-151:52
+    Name pattern: [up_wire_e2e::checksum::u128_low_u16] -/
+@[rust_fun "up_wire_e2e::checksum::u128_low_u16"]
+def up_wire_e2e.checksum.u128_low_u16 (value : Std.U128) : Result Std.U16 := do
+  let a ← lift (core.num.U128.to_be_bytes value)
+  let b14 ← Array.index_usize a 14#usize
+  let b15 ← Array.index_usize a 15#usize
+  ok (core.num.U16.from_be_bytes (Array.make 2#usize [ b14, b15 ]))
+
+/-- [up_wire_e2e::checksum::u128_low_u32]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 159:0-159:52
+    Name pattern: [up_wire_e2e::checksum::u128_low_u32] -/
+@[rust_fun "up_wire_e2e::checksum::u128_low_u32"]
+def up_wire_e2e.checksum.u128_low_u32 (value : Std.U128) : Result Std.U32 := do
+  let a ← lift (core.num.U128.to_be_bytes value)
+  let b12 ← Array.index_usize a 12#usize
+  let b13 ← Array.index_usize a 13#usize
+  let b14 ← Array.index_usize a 14#usize
+  let b15 ← Array.index_usize a 15#usize
+  ok (core.num.U32.from_be_bytes (Array.make 4#usize [ b12, b13, b14, b15 ]))
+
+/-- [up_wire_e2e::checksum::u128_low_u64]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 167:0-167:52
+    Name pattern: [up_wire_e2e::checksum::u128_low_u64] -/
+@[rust_fun "up_wire_e2e::checksum::u128_low_u64"]
+def up_wire_e2e.checksum.u128_low_u64 (value : Std.U128) : Result Std.U64 := do
+  let a ← lift (core.num.U128.to_be_bytes value)
+  let b8 ← Array.index_usize a 8#usize
+  let b9 ← Array.index_usize a 9#usize
+  let b10 ← Array.index_usize a 10#usize
+  let b11 ← Array.index_usize a 11#usize
+  let b12 ← Array.index_usize a 12#usize
+  let b13 ← Array.index_usize a 13#usize
+  let b14 ← Array.index_usize a 14#usize
+  let b15 ← Array.index_usize a 15#usize
+  ok (core.num.U64.from_be_bytes
+    (Array.make 8#usize [ b8, b9, b10, b11, b12, b13, b14, b15 ]))
+
+/-- [up_wire_e2e::checksum::read_big_endian_field]: loop body 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 221:4-231:1
+    Name pattern: [up_wire_e2e::checksum::read_big_endian_field] -/
+@[rust_loop_body, rust_fun "up_wire_e2e::checksum::read_big_endian_field"]
+def up_wire_e2e.checksum.read_big_endian_field_loop.body
+  (width : Std.Usize) (tail : Slice Std.U8) (acc : Std.U128) (idx : Std.Usize)
+  :
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+  := do
+  if idx < width
+  then
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) tail
+        idx
+    match o with
+    | none => ok (done acc)
+    | some octet =>
+      let i ← lift (core.num.U128.wrapping_mul acc 256#u128)
+      let i1 ← lift (core.convert.num.FromU128U8.from octet)
+      let acc1 ← lift (core.num.U128.wrapping_add i i1)
+      let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+      ok (cont (acc1, idx1))
+  else ok (done acc)
+
+/-- [up_wire_e2e::checksum::read_big_endian_field]: loop 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 221:4-231:1
+    Name pattern: [up_wire_e2e::checksum::read_big_endian_field] -/
+@[rust_loop, rust_fun "up_wire_e2e::checksum::read_big_endian_field"]
+def up_wire_e2e.checksum.read_big_endian_field_loop
+  (width : Std.Usize) (tail : Slice Std.U8) (acc : Std.U128) (idx : Std.Usize)
+  :
+  Result Std.U128
+  := do
+  loop
+    (fun (acc1, idx1) => up_wire_e2e.checksum.read_big_endian_field_loop.body
+      width tail acc1 idx1)
+    (acc, idx)
+
+/-- [up_wire_e2e::checksum::read_big_endian_field]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 214:0-214:86
+    Name pattern: [up_wire_e2e::checksum::read_big_endian_field] -/
+@[rust_fun "up_wire_e2e::checksum::read_big_endian_field"]
+def up_wire_e2e.checksum.read_big_endian_field
+  (frame : Slice Std.U8) (offset : Std.Usize) (width : Std.Usize) :
+  Result Std.U128
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) frame { start := offset }
+  match o with
+  | none => ok 0#u128
+  | some slice =>
+    up_wire_e2e.checksum.read_big_endian_field_loop width slice 0#u128 0#usize
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::initial]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 244:4-244:34
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::initial]
+    Visibility: public -/
+@[rust_fun "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::initial"]
+def up_wire_e2e.checksum.Crc64Xz.impl.initial
+  : Result up_wire_e2e.checksum.Crc64Xz := do
+  ok { register := up_wire_e2e.checksum.U64_ALL_ONES }
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::step_bit]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 253:4-253:42
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::step_bit]
+    Visibility: public -/
+@[rust_fun "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::step_bit"]
+def up_wire_e2e.checksum.Crc64Xz.impl.step_bit
+  (reg : Std.U64) : Result Std.U64 := do
+  let i ← reg >>> 1#i32
+  let i1 ← lift (reg &&& 1#u64)
+  let i2 ←
+    if i1 = 1#u64
+    then ok up_wire_e2e.checksum.CRC64_XZ_POLYNOMIAL
+    else ok 0#u64
+  ok (i ^^^ i2)
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]: loop body 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 263:8-266:9
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]
+    Visibility: public -/
+@[rust_loop_body, rust_fun
+  "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte"]
+def up_wire_e2e.checksum.Crc64Xz.impl.feed_byte_loop.body
+  (state : Std.U64) (bits : Std.U64) :
+  Result (ControlFlow (Std.U64 × Std.U64) Std.U64)
+  := do
+  if bits > 0#u64
+  then
+    let state1 ← up_wire_e2e.checksum.Crc64Xz.impl.step_bit state
+    let bits1 ← lift (core.num.U64.saturating_sub bits 1#u64)
+    ok (cont (state1, bits1))
+  else ok (done state)
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]: loop 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 263:8-266:9
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]
+    Visibility: public -/
+@[rust_loop, rust_fun
+  "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte"]
+def up_wire_e2e.checksum.Crc64Xz.impl.feed_byte_loop
+  (state : Std.U64) (bits : Std.U64) : Result Std.U64 := do
+  loop
+    (fun (state1, bits1) =>
+      up_wire_e2e.checksum.Crc64Xz.impl.feed_byte_loop.body state1 bits1)
+    (state, bits)
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 260:4-260:54
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::feed_byte"]
+def up_wire_e2e.checksum.Crc64Xz.impl.feed_byte
+  (reg : Std.U64) (octet : Std.U8) : Result Std.U64 := do
+  let i ← up_wire_e2e.checksum.u8_to_u64 octet
+  let state ← lift (reg ^^^ i)
+  up_wire_e2e.checksum.Crc64Xz.impl.feed_byte_loop state 8#u64
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]: loop body 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 275:8-278:9
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]
+    Visibility: public -/
+@[rust_loop_body, rust_fun
+  "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update"]
+def up_wire_e2e.checksum.Crc64Xz.impl.update_loop.body
+  (bytes : Slice Std.U8) (idx : Std.Usize) (reg : Std.U64) :
+  Result (ControlFlow (Std.Usize × Std.U64) Std.U64)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) bytes
+      idx
+  match o with
+  | none => ok (done reg)
+  | some octet =>
+    let reg1 ← up_wire_e2e.checksum.Crc64Xz.impl.feed_byte reg octet
+    let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+    ok (cont (idx1, reg1))
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]: loop 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 275:8-278:9
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]
+    Visibility: public -/
+@[rust_loop, rust_fun
+  "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update"]
+def up_wire_e2e.checksum.Crc64Xz.impl.update_loop
+  (idx : Std.Usize) (bytes : Slice Std.U8) (reg : Std.U64) :
+  Result Std.U64
+  := do
+  loop
+    (fun (idx1, reg1) => up_wire_e2e.checksum.Crc64Xz.impl.update_loop.body
+      bytes idx1 reg1)
+    (idx, reg)
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 272:4-272:45
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update]
+    Visibility: public -/
+@[rust_fun "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::update"]
+def up_wire_e2e.checksum.Crc64Xz.impl.update
+  (self : up_wire_e2e.checksum.Crc64Xz) (bytes : Slice Std.U8) :
+  Result up_wire_e2e.checksum.Crc64Xz
+  := do
+  let reg ←
+    up_wire_e2e.checksum.Crc64Xz.impl.update_loop 0#usize bytes self.register
+  ok { register := reg }
+
+/-- [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::finalize]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 285:4-285:38
+    Name pattern: [up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::finalize]
+    Visibility: public -/
+@[rust_fun "up_wire_e2e::checksum::{up_wire_e2e::checksum::Crc64Xz}::finalize"]
+def up_wire_e2e.checksum.Crc64Xz.impl.finalize
+  (self : up_wire_e2e.checksum.Crc64Xz) : Result Std.U64 := do
+  ok (self.register ^^^ up_wire_e2e.checksum.U64_ALL_ONES)
+
+/-- [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataId}::clone]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/data_id.rs', lines 346:15-346:20
+    Name pattern: [up_wire_e2e::data_id::{core::clone::Clone<up_wire_e2e::data_id::DataId>}::clone]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::data_id::{core::clone::Clone<up_wire_e2e::data_id::DataId>}::clone"]
+def up_wire_e2e.data_id.DataId.Insts.CoreCloneClone.clone
+  (self : up_wire_e2e.data_id.DataId) : Result up_wire_e2e.data_id.DataId := do
   ok self
 
-/-- Trait implementation: [up_wire_native::arrival::{impl core::clone::Clone for up_wire_native::arrival::SenderMembership}]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 17:15-17:20 -/
-@[reducible]
-def arrival.SenderMembership.Insts.CoreCloneClone : core.clone.Clone
-  arrival.SenderMembership := {
-  clone := arrival.SenderMembership.Insts.CoreCloneClone.clone
+/-- Trait implementation: [up_wire_e2e::data_id::{impl core::clone::Clone for up_wire_e2e::data_id::DataId}]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/data_id.rs', lines 346:15-346:20
+    Name pattern: [core::clone::Clone<up_wire_e2e::data_id::DataId>] -/
+@[reducible, rust_trait_impl
+  "core::clone::Clone<up_wire_e2e::data_id::DataId>"]
+def up_wire_e2e.data_id.DataId.Insts.CoreCloneClone : core.clone.Clone
+  up_wire_e2e.data_id.DataId := {
+  clone := up_wire_e2e.data_id.DataId.Insts.CoreCloneClone.clone
 }
 
-/-- Trait implementation: [up_wire_native::arrival::{impl core::marker::Copy for up_wire_native::arrival::SenderMembership}]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 17:9-17:13 -/
-@[reducible]
-def arrival.SenderMembership.Insts.CoreMarkerCopy : core.marker.Copy
-  arrival.SenderMembership := {
-  cloneInst := arrival.SenderMembership.Insts.CoreCloneClone
-}
-
-/-- [up_wire_native::arrival::{impl core::clone::Clone for up_wire_native::arrival::CallTieCheck}::clone]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 28:15-28:20
+/-- [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::new]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/data_id.rs', lines 355:4-355:38
+    Name pattern: [up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::new]
     Visibility: public -/
-def arrival.CallTieCheck.Insts.CoreCloneClone.clone
-  (self : arrival.CallTieCheck) : Result arrival.CallTieCheck := do
+@[rust_fun "up_wire_e2e::data_id::{up_wire_e2e::data_id::DataId}::new"]
+def up_wire_e2e.data_id.DataId.impl.new
+  (raw : Std.U32) : Result up_wire_e2e.data_id.DataId := do
+  ok { raw }
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::header_size]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 43:4-43:43
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::header_size]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::header_size"]
+def up_wire_e2e.profile1.FrameKind.impl.header_size
+  (self : up_wire_e2e.profile1.FrameKind) : Result Std.Usize := do
+  match self with
+  | up_wire_e2e.profile1.FrameKind.Topic => ok 32#usize
+  | up_wire_e2e.profile1.FrameKind.Request => ok 48#usize
+  | up_wire_e2e.profile1.FrameKind.Response => ok 48#usize
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::crc_offset]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 53:4-53:42
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::crc_offset]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::FrameKind}::crc_offset"]
+def up_wire_e2e.profile1.FrameKind.impl.crc_offset
+  (self : up_wire_e2e.profile1.FrameKind) : Result Std.Usize := do
+  match self with
+  | up_wire_e2e.profile1.FrameKind.Topic => ok 24#usize
+  | up_wire_e2e.profile1.FrameKind.Request => ok 40#usize
+  | up_wire_e2e.profile1.FrameKind.Response => ok 40#usize
+
+/-- [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::CoveredSpan}::clone]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 316:15-316:20
+    Name pattern: [up_wire_e2e::profile1::{core::clone::Clone<up_wire_e2e::profile1::CoveredSpan>}::clone]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{core::clone::Clone<up_wire_e2e::profile1::CoveredSpan>}::clone"]
+def up_wire_e2e.profile1.CoveredSpan.Insts.CoreCloneClone.clone
+  (self : up_wire_e2e.profile1.CoveredSpan) :
+  Result up_wire_e2e.profile1.CoveredSpan
+  := do
   ok self
 
-/-- Trait implementation: [up_wire_native::arrival::{impl core::clone::Clone for up_wire_native::arrival::CallTieCheck}]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 28:15-28:20 -/
-@[reducible]
-def arrival.CallTieCheck.Insts.CoreCloneClone : core.clone.Clone
-  arrival.CallTieCheck := {
-  clone := arrival.CallTieCheck.Insts.CoreCloneClone.clone
+/-- Trait implementation: [up_wire_e2e::profile1::{impl core::clone::Clone for up_wire_e2e::profile1::CoveredSpan}]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 316:15-316:20
+    Name pattern: [core::clone::Clone<up_wire_e2e::profile1::CoveredSpan>] -/
+@[reducible, rust_trait_impl
+  "core::clone::Clone<up_wire_e2e::profile1::CoveredSpan>"]
+def up_wire_e2e.profile1.CoveredSpan.Insts.CoreCloneClone : core.clone.Clone
+  up_wire_e2e.profile1.CoveredSpan := {
+  clone := up_wire_e2e.profile1.CoveredSpan.Insts.CoreCloneClone.clone
 }
 
-/-- Trait implementation: [up_wire_native::arrival::{impl core::marker::Copy for up_wire_native::arrival::CallTieCheck}]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 28:9-28:13 -/
+/-- [up_wire_e2e::profile1::read_data_id]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 471:0-471:54
+    Name pattern: [up_wire_e2e::profile1::read_data_id] -/
+@[rust_fun "up_wire_e2e::profile1::read_data_id"]
+def up_wire_e2e.profile1.read_data_id
+  (frame : Slice Std.U8) (offset : Std.Usize) :
+  Result up_wire_e2e.data_id.DataId
+  := do
+  let i ← up_wire_e2e.checksum.read_big_endian_field frame offset 4#usize
+  let i1 ← up_wire_e2e.checksum.u128_low_u32 i
+  up_wire_e2e.data_id.DataId.impl.new i1
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::data_id]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 374:4-374:35
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::data_id]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::data_id"]
+def up_wire_e2e.profile1.VerifiedSpans.impl.data_id
+  (self : up_wire_e2e.profile1.VerifiedSpans) :
+  Result up_wire_e2e.data_id.DataId
+  := do
+  up_wire_e2e.profile1.read_data_id self.frame_octets 0#usize
+
+/-- [up_wire_e2e::profile1::read_stamp]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 477:0-477:44
+    Name pattern: [up_wire_e2e::profile1::read_stamp] -/
+@[rust_fun "up_wire_e2e::profile1::read_stamp"]
+def up_wire_e2e.profile1.read_stamp
+  (frame : Slice Std.U8) : Result up_wire_e2e.stamp.SequenceStamp := do
+  let i ← up_wire_e2e.checksum.read_big_endian_field frame 8#usize 6#usize
+  let i1 ← up_wire_e2e.checksum.u128_low_u64 i
+  let i2 ← up_wire_e2e.checksum.read_big_endian_field frame 14#usize 10#usize
+  ok { counter := { raw := i1 }, incarnation := { raw := i2 } }
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::stamp]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 380:4-380:40
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::stamp]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::stamp"]
+def up_wire_e2e.profile1.VerifiedSpans.impl.stamp
+  (self : up_wire_e2e.profile1.VerifiedSpans) :
+  Result up_wire_e2e.stamp.SequenceStamp
+  := do
+  up_wire_e2e.profile1.read_stamp self.frame_octets
+
+/-- [up_wire_e2e::response::{up_wire_e2e::response::RefusalKind}::from_wire_code]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 89:4-89:57
+    Name pattern: [up_wire_e2e::response::{up_wire_e2e::response::RefusalKind}::from_wire_code]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::response::{up_wire_e2e::response::RefusalKind}::from_wire_code"]
+def up_wire_e2e.response.RefusalKind.impl.from_wire_code
+  (code : Std.U8) : Result (Option up_wire_e2e.response.RefusalKind) := do
+  match code with
+  | 1#uscalar => ok (some up_wire_e2e.response.RefusalKind.Stale)
+  | 2#uscalar => ok (some up_wire_e2e.response.RefusalKind.Duplicate)
+  | 3#uscalar => ok (some up_wire_e2e.response.RefusalKind.OutOfWindow)
+  | 4#uscalar => ok (some up_wire_e2e.response.RefusalKind.BelowFloor)
+  | 5#uscalar => ok (some up_wire_e2e.response.RefusalKind.Contended)
+  | 6#uscalar => ok (some up_wire_e2e.response.RefusalKind.Retired)
+  | 7#uscalar => ok (some up_wire_e2e.response.RefusalKind.Older)
+  | _ => ok none
+
+/-- [up_wire_e2e::response::u16_to_i32]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 16:0-16:49
+    Name pattern: [up_wire_e2e::response::u16_to_i32] -/
+@[rust_fun "up_wire_e2e::response::u16_to_i32"]
+def up_wire_e2e.response.u16_to_i32 (value : Std.U16) : Result Std.I32 := do
+  let a ← lift (core.num.U16.to_be_bytes value)
+  let b0 ← Array.index_usize a 0#usize
+  let b1 ← Array.index_usize a 1#usize
+  ok (core.num.I32.from_be_bytes (Array.make 4#usize [ 0#u8, 0#u8, b0, b1 ]))
+
+/-- [up_wire_e2e::response::REFUSED_STATUS]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 13:0-13:25
+    Name pattern: [up_wire_e2e::response::REFUSED_STATUS] -/
+@[global_simps, irreducible, rust_const
+  "up_wire_e2e::response::REFUSED_STATUS"]
+def up_wire_e2e.response.REFUSED_STATUS : Std.U16 := 10#u16
+
+/-- [up_wire_e2e::response::{up_wire_e2e::response::ResponseFields}::decode]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 181:4-181:63
+    Name pattern: [up_wire_e2e::response::{up_wire_e2e::response::ResponseFields}::decode]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::response::{up_wire_e2e::response::ResponseFields}::decode"]
+def up_wire_e2e.response.ResponseFields.impl.decode
+  (self : up_wire_e2e.response.ResponseFields) :
+  Result (core.result.Result up_wire_e2e.response.ReplyOutcome
+    up_wire_e2e.profile1.E2eError)
+  := do
+  if self.result > 3#u8
+  then
+    ok (core.result.Result.Err up_wire_e2e.profile1.E2eError.InvalidResultCode)
+  else
+    if self.result = 0#u8
+    then
+      if self.status != 0#u16
+      then
+        ok (core.result.Result.Err
+          up_wire_e2e.profile1.E2eError.InvalidStatusCode)
+      else
+        if self.refusal != 0#u8
+        then
+          ok (core.result.Result.Err
+            up_wire_e2e.profile1.E2eError.InvalidRefusalCode)
+        else ok (core.result.Result.Ok up_wire_e2e.response.ReplyOutcome.Value)
+    else
+      if self.result = 1#u8
+      then
+        let i ← up_wire_e2e.response.u16_to_i32 self.status
+        let o ← up_core.status.UCode.impl.from_i32 i
+        match o with
+        | none =>
+          ok (core.result.Result.Err
+            up_wire_e2e.profile1.E2eError.InvalidStatusCode)
+        | some code =>
+          let o1 ← up_core.status.RefusalCode.impl.from_code code
+          match o1 with
+          | none =>
+            ok (core.result.Result.Err
+              up_wire_e2e.profile1.E2eError.InvalidStatusCode)
+          | some code1 =>
+            if self.refusal != 0#u8
+            then
+              ok (core.result.Result.Err
+                up_wire_e2e.profile1.E2eError.InvalidRefusalCode)
+            else
+              ok (core.result.Result.Ok
+                (up_wire_e2e.response.ReplyOutcome.Failed code1))
+      else
+        if self.status != up_wire_e2e.response.REFUSED_STATUS
+        then
+          ok (core.result.Result.Err
+            up_wire_e2e.profile1.E2eError.InvalidStatusCode)
+        else
+          let o ←
+            up_wire_e2e.response.RefusalKind.impl.from_wire_code self.refusal
+          match o with
+          | none =>
+            ok (core.result.Result.Err
+              up_wire_e2e.profile1.E2eError.InvalidRefusalCode)
+          | some kind =>
+            if self.result = 2#u8
+            then
+              ok (core.result.Result.Ok
+                (up_wire_e2e.response.ReplyOutcome.FinalRefusal kind))
+            else
+              ok (core.result.Result.Ok
+                (up_wire_e2e.response.ReplyOutcome.AdvisoryRefusal kind))
+
+/-- [up_wire_e2e::profile1::read_response_fields]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 497:0-497:55
+    Name pattern: [up_wire_e2e::profile1::read_response_fields] -/
+@[rust_fun "up_wire_e2e::profile1::read_response_fields"]
+def up_wire_e2e.profile1.read_response_fields
+  (frame : Slice Std.U8) : Result up_wire_e2e.response.ResponseFields := do
+  let i ← up_wire_e2e.checksum.read_big_endian_field frame 29#usize 1#usize
+  let i1 ← up_wire_e2e.checksum.u128_low_u8 i
+  let i2 ← up_wire_e2e.checksum.read_big_endian_field frame 30#usize 2#usize
+  let i3 ← up_wire_e2e.checksum.u128_low_u16 i2
+  let i4 ← up_wire_e2e.checksum.read_big_endian_field frame 32#usize 1#usize
+  let i5 ← up_wire_e2e.checksum.u128_low_u8 i4
+  ok { result := i1, status := i3, refusal := i5 }
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::reply_outcome]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 386:4-386:55
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::reply_outcome]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::reply_outcome"]
+def up_wire_e2e.profile1.VerifiedSpans.impl.reply_outcome
+  (self : up_wire_e2e.profile1.VerifiedSpans) :
+  Result (Option up_wire_e2e.response.ReplyOutcome)
+  := do
+  match self.header_kind with
+  | up_wire_e2e.profile1.FrameKind.Topic => ok none
+  | up_wire_e2e.profile1.FrameKind.Request => ok none
+  | up_wire_e2e.profile1.FrameKind.Response =>
+    let rf ← up_wire_e2e.profile1.read_response_fields self.frame_octets
+    let r ← up_wire_e2e.response.ResponseFields.impl.decode rf
+    match r with
+    | core.result.Result.Ok outcome => ok (some outcome)
+    | core.result.Result.Err _ => ok none
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::check_echo]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 404:4-404:85
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::check_echo]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::check_echo"]
+def up_wire_e2e.profile1.VerifiedSpans.impl.check_echo
+  (self : up_wire_e2e.profile1.VerifiedSpans)
+  (expectation : up_wire_e2e.response.ReplyExpectation) :
+  Result (core.result.Result Unit up_wire_e2e.response.EchoError)
+  := do
+  match self.header_kind with
+  | up_wire_e2e.profile1.FrameKind.Topic =>
+    ok (core.result.Result.Err up_wire_e2e.response.EchoError.NotAResponse)
+  | up_wire_e2e.profile1.FrameKind.Request =>
+    ok (core.result.Result.Err up_wire_e2e.response.EchoError.NotAResponse)
+  | up_wire_e2e.profile1.FrameKind.Response =>
+    let di ← up_wire_e2e.profile1.read_data_id self.frame_octets 24#usize
+    if di.raw != expectation.client_id.raw
+    then
+      ok (core.result.Result.Err up_wire_e2e.response.EchoError.ClientMismatch)
+    else
+      let observed ← up_wire_e2e.profile1.read_stamp self.frame_octets
+      if observed.counter.raw != expectation.sent_stamp.counter.raw
+      then
+        ok (core.result.Result.Err
+          up_wire_e2e.response.EchoError.StampMismatch)
+      else
+        if observed.incarnation.raw != expectation.sent_stamp.incarnation.raw
+        then
+          ok (core.result.Result.Err
+            up_wire_e2e.response.EchoError.StampMismatch)
+        else
+          let rf ←
+            up_wire_e2e.profile1.read_response_fields self.frame_octets
+          let i ← up_wire_e2e.response.u16_to_i32 rf.status
+          let i1 ←
+            up_core.status.UStatusCode.impl.raw_code
+              expectation.outer_commstatus
+          if i != i1
+          then
+            ok (core.result.Result.Err
+              up_wire_e2e.response.EchoError.StatusMismatch)
+          else ok (core.result.Result.Ok ())
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::span_count]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 429:4-429:43
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::span_count]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::span_count"]
+def up_wire_e2e.profile1.VerifiedSpans.impl.span_count
+  (self : up_wire_e2e.profile1.VerifiedSpans) : Result Std.Usize := do
+  ok (Slice.len self.covered_spans)
+
+/-- [up_wire_e2e::profile1::span_slice]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 533:0-533:65
+    Name pattern: [up_wire_e2e::profile1::span_slice] -/
+@[rust_fun "up_wire_e2e::profile1::span_slice"]
+def up_wire_e2e.profile1.span_slice
+  (payload : Slice Std.U8) (span : up_wire_e2e.profile1.CoveredSpan) :
+  Result (Option (Slice Std.U8))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) payload { start := span.offset }
+  match o with
+  | none => ok none
+  | some tail =>
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
+      tail { «end» := span.len }
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::span]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 439:4-439:56
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::span]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::VerifiedSpans<'a, 's>}::span"]
+def up_wire_e2e.profile1.VerifiedSpans.impl.span
+  (self : up_wire_e2e.profile1.VerifiedSpans) (index : Std.Usize) :
+  Result (Option (Slice Std.U8))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      up_wire_e2e.profile1.CoveredSpan) self.covered_spans index
+  match o with
+  | none => ok none
+  | some span =>
+    let i ← up_wire_e2e.profile1.FrameKind.impl.header_size self.header_kind
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+        Std.U8) self.frame_octets { start := i }
+    match o1 with
+    | none => ok none
+    | some payload => up_wire_e2e.profile1.span_slice payload span
+
+/-- [up_wire_e2e::profile1::contains_data_id]: loop body 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 460:4-467:1
+    Name pattern: [up_wire_e2e::profile1::contains_data_id] -/
+@[rust_loop_body, rust_fun "up_wire_e2e::profile1::contains_data_id"]
+def up_wire_e2e.profile1.contains_data_id_loop.body
+  (declared : Slice up_wire_e2e.data_id.DataId)
+  (target : up_wire_e2e.data_id.DataId) (idx : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      up_wire_e2e.data_id.DataId) declared idx
+  match o with
+  | none => ok (done false)
+  | some entry =>
+    if entry.raw = target.raw
+    then ok (done true)
+    else
+      let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+      ok (cont idx1)
+
+/-- [up_wire_e2e::profile1::contains_data_id]: loop 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 460:4-467:1
+    Name pattern: [up_wire_e2e::profile1::contains_data_id] -/
+@[rust_loop, rust_fun "up_wire_e2e::profile1::contains_data_id"]
+def up_wire_e2e.profile1.contains_data_id_loop
+  (idx : Std.Usize) (declared : Slice up_wire_e2e.data_id.DataId)
+  (target : up_wire_e2e.data_id.DataId) :
+  Result Bool
+  := do
+  loop
+    (fun idx1 => up_wire_e2e.profile1.contains_data_id_loop.body declared
+      target idx1)
+    idx
+
+/-- [up_wire_e2e::profile1::contains_data_id]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 458:0-458:64
+    Name pattern: [up_wire_e2e::profile1::contains_data_id] -/
+@[reducible, rust_fun "up_wire_e2e::profile1::contains_data_id"]
+def up_wire_e2e.profile1.contains_data_id
+  (declared : Slice up_wire_e2e.data_id.DataId)
+  (target : up_wire_e2e.data_id.DataId) :
+  Result Bool
+  := do
+  up_wire_e2e.profile1.contains_data_id_loop 0#usize declared target
+
+/-- [up_wire_e2e::profile1::read_crc]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 491:0-491:49
+    Name pattern: [up_wire_e2e::profile1::read_crc] -/
+@[rust_fun "up_wire_e2e::profile1::read_crc"]
+def up_wire_e2e.profile1.read_crc
+  (kind : up_wire_e2e.profile1.FrameKind) (frame : Slice Std.U8) :
+  Result Std.U64
+  := do
+  let i ← up_wire_e2e.profile1.FrameKind.impl.crc_offset kind
+  let i1 ← up_wire_e2e.checksum.read_big_endian_field frame i 8#usize
+  up_wire_e2e.checksum.u128_low_u64 i1
+
+/-- [up_wire_e2e::profile1::check_method_fields]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 506:0-506:61
+    Name pattern: [up_wire_e2e::profile1::check_method_fields] -/
+@[rust_fun "up_wire_e2e::profile1::check_method_fields"]
+def up_wire_e2e.profile1.check_method_fields
+  (kind : up_wire_e2e.profile1.FrameKind) (frame : Slice Std.U8) :
+  Result Bool
+  := do
+  match kind with
+  | up_wire_e2e.profile1.FrameKind.Topic => ok true
+  | up_wire_e2e.profile1.FrameKind.Request =>
+    let i ← up_wire_e2e.checksum.read_big_endian_field frame 24#usize 4#usize
+    let i1 ← up_wire_e2e.checksum.read_big_endian_field frame 0#usize 4#usize
+    if i = i1
+    then
+      let i2 ←
+        up_wire_e2e.checksum.read_big_endian_field frame 28#usize 1#usize
+      if i2 = 2#u128
+      then
+        let i3 ←
+          up_wire_e2e.checksum.read_big_endian_field frame 29#usize 11#usize
+        ok (i3 = 0#u128)
+      else ok false
+    else ok false
+  | up_wire_e2e.profile1.FrameKind.Response =>
+    let i ← up_wire_e2e.checksum.read_big_endian_field frame 28#usize 1#usize
+    if i = 3#u128
+    then
+      let i1 ←
+        up_wire_e2e.checksum.read_big_endian_field frame 33#usize 7#usize
+      if i1 = 0#u128
+      then
+        let rf ← up_wire_e2e.profile1.read_response_fields frame
+        let r ← up_wire_e2e.response.ResponseFields.impl.decode rf
+        core.result.Result.is_ok r
+      else ok false
+    else ok false
+
+/-- [up_wire_e2e::profile1::fold_covered_spans]: loop body 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 555:4-568:1
+    Name pattern: [up_wire_e2e::profile1::fold_covered_spans] -/
+@[rust_loop_body, rust_fun "up_wire_e2e::profile1::fold_covered_spans"]
+def up_wire_e2e.profile1.fold_covered_spans_loop.body
+  (payload : Slice Std.U8) (spans : Slice up_wire_e2e.profile1.CoveredSpan)
+  (idx : Std.Usize) (crc : up_wire_e2e.checksum.Crc64Xz) (cursor : Std.Usize) :
+  Result (ControlFlow (Std.Usize × up_wire_e2e.checksum.Crc64Xz × Std.Usize)
+    (Option Std.U64))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      up_wire_e2e.profile1.CoveredSpan) spans idx
+  match o with
+  | none =>
+    let i ← up_wire_e2e.checksum.Crc64Xz.impl.finalize crc
+    ok (done (some i))
+  | some span =>
+    if span.offset < cursor
+    then ok (done none)
+    else
+      let o1 ← up_wire_e2e.profile1.span_slice payload span
+      match o1 with
+      | none => ok (done none)
+      | some bytes =>
+        let crc1 ← up_wire_e2e.checksum.Crc64Xz.impl.update crc bytes
+        let cursor1 ←
+          lift (core.num.Usize.saturating_add span.offset span.len)
+        let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+        ok (cont (idx1, crc1, cursor1))
+
+/-- [up_wire_e2e::profile1::fold_covered_spans]: loop 0:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 555:4-568:1
+    Name pattern: [up_wire_e2e::profile1::fold_covered_spans] -/
+@[rust_loop, rust_fun "up_wire_e2e::profile1::fold_covered_spans"]
+def up_wire_e2e.profile1.fold_covered_spans_loop
+  (idx : Std.Usize) (payload : Slice Std.U8)
+  (spans : Slice up_wire_e2e.profile1.CoveredSpan)
+  (crc : up_wire_e2e.checksum.Crc64Xz) (cursor : Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  loop
+    (fun (idx1, crc1, cursor1) =>
+      up_wire_e2e.profile1.fold_covered_spans_loop.body payload spans idx1 crc1
+      cursor1)
+    (idx, crc, cursor)
+
+/-- [up_wire_e2e::profile1::fold_covered_spans]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 551:0-551:89
+    Name pattern: [up_wire_e2e::profile1::fold_covered_spans] -/
+@[rust_fun "up_wire_e2e::profile1::fold_covered_spans"]
+def up_wire_e2e.profile1.fold_covered_spans
+  (front : Slice Std.U8) (payload : Slice Std.U8)
+  (spans : Slice up_wire_e2e.profile1.CoveredSpan) :
+  Result (Option Std.U64)
+  := do
+  let cx ← up_wire_e2e.checksum.Crc64Xz.impl.initial
+  let crc ← up_wire_e2e.checksum.Crc64Xz.impl.update cx front
+  up_wire_e2e.profile1.fold_covered_spans_loop 0#usize payload spans crc
+    0#usize
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::classify_id]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 702:4-706:29
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::classify_id]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::classify_id"]
+def up_wire_e2e.profile1.E2eProfile1.impl.classify_id
+  (expected : up_wire_e2e.data_id.DataId)
+  (declared : Slice up_wire_e2e.data_id.DataId)
+  (wire_id : up_wire_e2e.data_id.DataId) :
+  Result (core.result.Result Unit up_wire_e2e.profile1.E2eError)
+  := do
+  let b ← up_wire_e2e.profile1.contains_data_id declared wire_id
+  if b
+  then
+    if wire_id.raw != expected.raw
+    then
+      ok (core.result.Result.Err
+        up_wire_e2e.profile1.E2eError.IdentityMismatch)
+    else ok (core.result.Result.Ok ())
+  else ok (core.result.Result.Err up_wire_e2e.profile1.E2eError.UndeclaredId)
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::check_integrity_spans]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 853:4-857:29
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::check_integrity_spans]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::check_integrity_spans"]
+def up_wire_e2e.profile1.E2eProfile1.impl.check_integrity_spans
+  (kind : up_wire_e2e.profile1.FrameKind) (frame : Slice Std.U8)
+  (spans : Slice up_wire_e2e.profile1.CoveredSpan) :
+  Result (core.result.Result Unit up_wire_e2e.profile1.E2eError)
+  := do
+  let i := Slice.len frame
+  let i1 ← up_wire_e2e.profile1.FrameKind.impl.header_size kind
+  if i < i1
+  then ok (core.result.Result.Err up_wire_e2e.profile1.E2eError.Corrupt)
+  else
+    let i2 ← up_wire_e2e.checksum.read_big_endian_field frame 4#usize 4#usize
+    let i3 ← up_wire_e2e.checksum.u128_low_u64 i2
+    let i4 := Slice.len frame
+    let i5 ← up_wire_e2e.checksum.usize_to_u64 i4
+    if i3 != i5
+    then ok (core.result.Result.Err up_wire_e2e.profile1.E2eError.Corrupt)
+    else
+      let b ← up_wire_e2e.profile1.check_method_fields kind frame
+      if b
+      then
+        let i6 ← up_wire_e2e.profile1.FrameKind.impl.crc_offset kind
+        let o ←
+          core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+            Std.U8) frame { «end» := i6 }
+        match o with
+        | none =>
+          ok (core.result.Result.Err up_wire_e2e.profile1.E2eError.Corrupt)
+        | some front =>
+          let o1 ←
+            core.slice.Slice.get
+              (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) frame
+              { start := i1 }
+          match o1 with
+          | none =>
+            ok (core.result.Result.Err up_wire_e2e.profile1.E2eError.Corrupt)
+          | some payload =>
+            let o2 ←
+              up_wire_e2e.profile1.fold_covered_spans front payload spans
+            match o2 with
+            | none =>
+              ok (core.result.Result.Err up_wire_e2e.profile1.E2eError.Corrupt)
+            | some computed =>
+              let i7 ← up_wire_e2e.profile1.read_crc kind frame
+              if computed = i7
+              then ok (core.result.Result.Ok ())
+              else
+                ok (core.result.Result.Err
+                  up_wire_e2e.profile1.E2eError.Corrupt)
+      else ok (core.result.Result.Err up_wire_e2e.profile1.E2eError.Corrupt)
+
+/-- [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::verify_spans]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 897:4-903:48
+    Name pattern: [up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::verify_spans]
+    Visibility: public -/
+@[rust_fun
+  "up_wire_e2e::profile1::{up_wire_e2e::profile1::E2eProfile1}::verify_spans"]
+def up_wire_e2e.profile1.E2eProfile1.impl.verify_spans
+  (kind : up_wire_e2e.profile1.FrameKind)
+  (expected : up_wire_e2e.data_id.DataId)
+  (declared : Slice up_wire_e2e.data_id.DataId) (frame : Slice Std.U8)
+  (spans : Slice up_wire_e2e.profile1.CoveredSpan) :
+  Result (core.result.Result up_wire_e2e.profile1.VerifiedSpans
+    up_wire_e2e.profile1.E2eError)
+  := do
+  let r ←
+    up_wire_e2e.profile1.E2eProfile1.impl.check_integrity_spans kind frame
+      spans
+  match r with
+  | core.result.Result.Ok _ =>
+    let di ← up_wire_e2e.profile1.read_data_id frame 0#usize
+    let r1 ←
+      up_wire_e2e.profile1.E2eProfile1.impl.classify_id expected declared di
+    match r1 with
+    | core.result.Result.Ok _ =>
+      ok (core.result.Result.Ok
+        { frame_octets := frame, covered_spans := spans, header_kind := kind })
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+  | core.result.Result.Err error => ok (core.result.Result.Err error)
+
+/-- [up_wire_e2e::stamp::{up_wire_e2e::stamp::Incarnation}::get]:
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/stamp.rs', lines 125:4-125:34
+    Name pattern: [up_wire_e2e::stamp::{up_wire_e2e::stamp::Incarnation}::get]
+    Visibility: public -/
+@[rust_fun "up_wire_e2e::stamp::{up_wire_e2e::stamp::Incarnation}::get"]
+def up_wire_e2e.stamp.Incarnation.impl.get
+  (self : up_wire_e2e.stamp.Incarnation) : Result Std.U128 := do
+  ok self.raw
+
+/-- [up_wire_native::arrival::{impl core::clone::Clone for up_wire_native::arrival::CallState}::clone]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 20:15-20:20
+    Visibility: public -/
+def arrival.CallState.Insts.CoreCloneClone.clone
+  (self : arrival.CallState) : Result arrival.CallState := do
+  ok self
+
+/-- Trait implementation: [up_wire_native::arrival::{impl core::clone::Clone for up_wire_native::arrival::CallState}]
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 20:15-20:20 -/
 @[reducible]
-def arrival.CallTieCheck.Insts.CoreMarkerCopy : core.marker.Copy
-  arrival.CallTieCheck := {
-  cloneInst := arrival.CallTieCheck.Insts.CoreCloneClone
+def arrival.CallState.Insts.CoreCloneClone : core.clone.Clone arrival.CallState
+  := {
+  clone := arrival.CallState.Insts.CoreCloneClone.clone
 }
+
+/-- Trait implementation: [up_wire_native::arrival::{impl core::marker::Copy for up_wire_native::arrival::CallState}]
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 20:9-20:13 -/
+@[reducible]
+def arrival.CallState.Insts.CoreMarkerCopy : core.marker.Copy arrival.CallState
+  := {
+  cloneInst := arrival.CallState.Insts.CoreCloneClone
+}
+
+/-- [up_wire_native::arrival::{impl core::clone::Clone for up_wire_native::arrival::CallTenure}::clone]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 34:15-34:20
+    Visibility: public -/
+def arrival.CallTenure.Insts.CoreCloneClone.clone
+  (self : arrival.CallTenure) : Result arrival.CallTenure := do
+  ok self
+
+/-- Trait implementation: [up_wire_native::arrival::{impl core::clone::Clone for up_wire_native::arrival::CallTenure}]
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 34:15-34:20 -/
+@[reducible]
+def arrival.CallTenure.Insts.CoreCloneClone : core.clone.Clone
+  arrival.CallTenure := {
+  clone := arrival.CallTenure.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [up_wire_native::arrival::{impl core::marker::Copy for up_wire_native::arrival::CallTenure}]
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 34:9-34:13 -/
+@[reducible]
+def arrival.CallTenure.Insts.CoreMarkerCopy : core.marker.Copy
+  arrival.CallTenure := {
+  cloneInst := arrival.CallTenure.Insts.CoreCloneClone
+}
+
+/-- [up_wire_native::arrival::{up_wire_native::arrival::PendingCall}::correlates]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 67:4-73:5
+    Visibility: public -/
+def arrival.PendingCall.impl.correlates
+  (self : arrival.PendingCall) (observed : arrival.CallTenure) :
+  Result Bool
+  := do
+  let b ←
+    match self.state with
+    | arrival.CallState.Open => ok true
+    | arrival.CallState.Claimed => ok false
+    | arrival.CallState.Closed => ok false
+  if b
+  then
+    if observed.method = self.tenure.method
+    then
+      if observed.request_id = self.tenure.request_id
+      then
+        if observed.generation = self.tenure.generation
+        then ok (self.route_method = self.tenure.method)
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [up_wire_native::arrival::{up_wire_native::arrival::ScreenCheck}::plain]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 114:4-120:5
+    Visibility: public -/
+def arrival.ScreenCheck.impl.plain
+  (wait : lease.WaitPolicy) : Result arrival.ScreenCheck := do
+  ok { wait, sender := none, response := none }
+
+/-- [up_wire_native::arrival::{up_wire_native::arrival::ScreenCheck}::ingress]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 125:4-131:5
+    Visibility: public -/
+def arrival.ScreenCheck.impl.ingress
+  (wait : lease.WaitPolicy) (sender : up_wire_e2e.data_id.DataId) :
+  Result arrival.ScreenCheck
+  := do
+  ok { wait, sender := (some sender), response := none }
+
+/-- [up_wire_native::arrival::{up_wire_native::arrival::ScreenCheck}::response]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 135:4-145:5
+    Visibility: public -/
+def arrival.ScreenCheck.impl.response
+  (wait : lease.WaitPolicy) (sender : up_wire_e2e.data_id.DataId)
+  (response : arrival.ResponseScreen) :
+  Result arrival.ScreenCheck
+  := do
+  ok { wait, sender := (some sender), response := (some response) }
 
 /-- [up_wire_native::view::{up_wire_native::view::PeerCompatibility}::is_eligible]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 40:4-50:5
+    Source: 'crates/up-wire-native/src/view.rs', lines 41:4-51:5
     Visibility: public -/
 def view.PeerCompatibility.impl.is_eligible
   (self : view.PeerCompatibility) : Result Bool := do
@@ -86,7 +1136,7 @@ def view.PeerCompatibility.impl.is_eligible
   else ok false
 
 /-- [up_wire_native::view::{up_wire_native::view::DirectAccessCheck}::permits]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 145:4-147:5
+    Source: 'crates/up-wire-native/src/view.rs', lines 233:4-235:5
     Visibility: public -/
 def view.DirectAccessCheck.impl.permits
   (self : view.DirectAccessCheck) : Result Bool := do
@@ -99,14 +1149,14 @@ def view.DirectAccessCheck.impl.permits
   else ok false
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeLayout}::alignment]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 264:4-266:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 284:4-286:5
     Visibility: public -/
 def layout.NativeLayout.impl.alignment
   (self : layout.NativeLayout) : Result Std.U32 := do
   ok self.alignment_bytes
 
 /-- [up_wire_native::layout::checked_rem]: loop body 0:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 216:4-226:5 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 236:4-246:5 -/
 @[rust_loop_body]
 def layout.checked_rem_loop.body
   (value : Std.U64) (divisor : Std.U64) (rest : Std.U64) (bit : Std.U32) :
@@ -132,7 +1182,7 @@ def layout.checked_rem_loop.body
   else ok (done rest)
 
 /-- [up_wire_native::layout::checked_rem]: loop 0:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 216:4-226:5 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 236:4-246:5 -/
 @[rust_loop]
 def layout.checked_rem_loop
   (value : Std.U64) (divisor : Std.U64) (rest : Std.U64) (bit : Std.U32) :
@@ -144,7 +1194,7 @@ def layout.checked_rem_loop
     (rest, bit)
 
 /-- [up_wire_native::layout::checked_rem]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 210:0-228:1 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 230:0-248:1 -/
 def layout.checked_rem
   (value : Std.U64) (divisor : Std.U64) : Result (Option Std.U64) := do
   if divisor = 0#u64
@@ -154,7 +1204,7 @@ def layout.checked_rem
     ok (some rest)
 
 /-- [up_wire_native::layout::divisible]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 231:0-236:1 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 251:0-256:1 -/
 def layout.divisible (value : Std.U64) (divisor : Std.U64) : Result Bool := do
   let o ← layout.checked_rem value divisor
   match o with
@@ -228,7 +1278,7 @@ def copy_plan.CopyPreparation.impl.permits
       else ok false
 
 /-- [up_wire_native::view::{up_wire_native::view::AccessPath}::permits]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 180:4-194:5
+    Source: 'crates/up-wire-native/src/view.rs', lines 268:4-282:5
     Visibility: public -/
 def view.AccessPath.impl.permits
   (self : view.AccessPath) (agreed : layout.NativeLayout)
@@ -242,7 +1292,7 @@ def view.AccessPath.impl.permits
     copy_plan.CopyPreparation.impl.permits copy agreed frame service
 
 /-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::storage_ok]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 121:4-127:5
+    Source: 'crates/up-wire-native/src/view.rs', lines 209:4-215:5
     Visibility: public -/
 def view.ArrivalFrame.impl.storage_ok
   (self : view.ArrivalFrame) : Result Bool := do
@@ -289,14 +1339,14 @@ def profile.NativeProfile.impl.header_len
   | profile.NativeProfile.Response => ok profile.METHOD_HEADER_LEN
 
 /-- [up_wire_native::layout::{up_wire_native::layout::LayoutExtent}::outer_len]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 321:4-323:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 341:4-343:5
     Visibility: public -/
 def layout.LayoutExtent.impl.outer_len
   (self : layout.LayoutExtent) : Result Std.U64 := do
   ok self.outer_bytes
 
 /-- [up_wire_native::layout::u32_to_u64]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 195:0-198:1 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 204:0-207:1 -/
 def layout.u32_to_u64 (value : Std.U32) : Result Std.U64 := do
   let a ← lift (core.num.U32.to_le_bytes value)
   let b0 ← Array.index_usize a 0#usize
@@ -307,7 +1357,7 @@ def layout.u32_to_u64 (value : Std.U32) : Result Std.U64 := do
     (Array.make 8#usize [ b0, b1, b2, b3, 0#u8, 0#u8, 0#u8, 0#u8 ]))
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeLayout}::value_offset]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 271:4-279:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 291:4-299:5
     Visibility: public -/
 def layout.NativeLayout.impl.value_offset
   (self : layout.NativeLayout) (header_len : Std.U32) : Result Std.U64 := do
@@ -324,7 +1374,7 @@ def layout.NativeLayout.impl.value_offset
       ok (core.num.U64.saturating_add header i)
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeLayout}::extent]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 284:4-290:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 304:4-310:5
     Visibility: public -/
 def layout.NativeLayout.impl.extent
   (self : layout.NativeLayout) (header_len : Std.U32) :
@@ -371,7 +1421,7 @@ def profile.NativeProfile.impl.admitted_extent
       else ok none
 
 /-- [up_wire_native::view::{up_wire_native::view::AccessPath}::judged_address]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 199:4-204:5
+    Source: 'crates/up-wire-native/src/view.rs', lines 287:4-292:5
     Visibility: public -/
 def view.AccessPath.impl.judged_address
   (self : view.AccessPath) (frame : view.ArrivalFrame) : Result Std.U64 := do
@@ -380,7 +1430,7 @@ def view.AccessPath.impl.judged_address
   | view.AccessPath.PrivateCopy copy => ok copy.destination
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::matches_writer]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 569:4-580:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 765:4-776:5
     Visibility: public -/
 def layout.NativeWire.impl.matches_writer
   (self : layout.NativeWire) (writer : view.WriterEvidence) : Result Bool := do
@@ -402,7 +1452,7 @@ def layout.NativeWire.impl.matches_writer
   else ok false
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::value_identity]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 589:4-610:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 785:4-806:5
     Visibility: public -/
 def layout.NativeWire.impl.value_identity
   (self : layout.NativeWire) (frame : view.ArrivalFrame) :
@@ -435,9 +1485,11 @@ def layout.NativeWire.impl.value_identity
   else ok (core.result.Result.Err layout.NativeWireError.Writer)
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::precopy_inner]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 693:4-731:5 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 930:4-972:5 -/
 def layout.NativeWire.impl.precopy_inner
-  (self : layout.NativeWire) (frame : view.ArrivalFrame) (screened : Bool) :
+  (self : layout.NativeWire) (frame : view.ArrivalFrame) (screened : Bool)
+  (expected_sender : Option up_wire_e2e.data_id.DataId)
+  (reply : Option up_wire_e2e.response.ReplyExpectation) :
   Result (core.result.Result arrival.PendingArrival layout.NativeWireError)
   := do
   let i ← profile.NativeProfile.impl.header_len self.route_profile
@@ -486,7 +1538,9 @@ def layout.NativeWire.impl.precopy_inner
                       wire := self,
                       frame := { frame with presence := pp },
                       extent,
-                      screened
+                      screened,
+                      expected_sender,
+                      reply
                     })
                 | core.result.Result.Err why => ok (core.result.Result.Err why)
               else
@@ -495,7 +1549,9 @@ def layout.NativeWire.impl.precopy_inner
                     wire := self,
                     frame := { frame with presence := pp },
                     extent,
-                    screened
+                    screened,
+                    expected_sender,
+                    reply
                   })
           else ok (core.result.Result.Err layout.NativeWireError.Storage)
         else ok (core.result.Result.Err layout.NativeWireError.Storage)
@@ -525,22 +1581,34 @@ def layout.NativeWire.impl.precopy_inner
             match r with
             | core.result.Result.Ok _ =>
               ok (core.result.Result.Ok
-                { wire := self, frame, extent, screened })
+                { wire := self, frame, extent, screened, expected_sender, reply
+                })
             | core.result.Result.Err why => ok (core.result.Result.Err why)
           else
             ok (core.result.Result.Ok
-              { wire := self, frame, extent, screened })
+              { wire := self, frame, extent, screened, expected_sender, reply })
       else ok (core.result.Result.Err layout.NativeWireError.Storage)
     else ok (core.result.Result.Err layout.NativeWireError.Storage)
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::ScreenedArrival<'a>}::precopy]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 90:4-92:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::ScreenedArrival<'a, 'f>}::precopy]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 178:4-181:5
     Visibility: public -/
 def arrival.ScreenedArrival.impl.precopy
   (self : arrival.ScreenedArrival) :
   Result (core.result.Result arrival.PendingArrival layout.NativeWireError)
   := do
   layout.NativeWire.impl.precopy_inner self.wire self.frame true
+    self.expected_sender self.reply
+
+/-- [up_wire_native::view::{up_wire_native::view::AccessPath}::judged_storage]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 296:4-301:5 -/
+def view.AccessPath.impl.judged_storage
+  (self : view.AccessPath) (frame : view.ArrivalFrame) :
+  Result (Std.U64 × Std.U64)
+  := do
+  match self with
+  | view.AccessPath.Direct _ => ok (frame.base, frame.capacity)
+  | view.AccessPath.PrivateCopy copy => ok (copy.destination, copy.capacity)
 
 /-- [up_wire_native::profile::read_field]: loop body 0:
     Source: 'crates/up-wire-native/src/profile.rs', lines 110:4-120:1 -/
@@ -591,7 +1659,7 @@ def profile.read_field
   | some slice => profile.read_field_loop width slice 0#u128 0#usize
 
 /-- [up_wire_native::layout::usize_to_u64]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 189:0-191:1 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 192:0-194:1 -/
 def layout.usize_to_u64 (value : Std.Usize) : Result Std.U64 := do
   ok (UScalar.cast .U64 value)
 
@@ -644,7 +1712,7 @@ def profile.AdmittedExtent.impl.branch
       else ok (core.result.Result.Ok profile.AccessBranch.HeaderOnly)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StorageKey}::for_frame]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 228:4-234:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 235:4-241:5
     Visibility: public -/
 def lease.StorageKey.impl.for_frame
   (frame : view.ArrivalFrame) (path : view.AccessPath) :
@@ -659,28 +1727,33 @@ def lease.StorageKey.impl.for_frame
     }
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::access]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 562:4-564:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 718:4-720:5
     Visibility: public -/
 def layout.NativeWire.impl.access
   (self : layout.NativeWire) : Result view.AccessPath := do
   ok self.access_path
 
-/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::profile]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 544:4-546:5
-    Visibility: public -/
-def layout.NativeWire.impl.profile
-  (self : layout.NativeWire) : Result profile.NativeProfile := do
-  ok self.route_profile
+/-- [up_wire_native::arrival::image_matches_judged_storage]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 213:0-236:1 -/
+def arrival.image_matches_judged_storage
+  (expected_base : Std.U64) (expected_capacity : Std.U64)
+  (image : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len image
+  let len ← layout.usize_to_u64 i
+  let o ← lift (U64.checked_add expected_base expected_capacity)
+  match o with
+  | none => ok false
+  | some _ =>
+    if expected_base = 0#u64
+    then ok false
+    else if len > expected_capacity
+         then ok false
+         else ok true
 
-/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::layout]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 538:4-540:5
-    Visibility: public -/
-def layout.NativeWire.impl.layout
-  (self : layout.NativeWire) : Result layout.NativeLayout := do
-  ok self.agreed_layout
-
-/-- [up_wire_native::arrival::{up_wire_native::arrival::PendingArrival<'_0>}::postcopy]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 180:4-205:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::PendingArrival<'a, 'f>}::postcopy]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 314:4-344:5
     Visibility: public -/
 def arrival.PendingArrival.impl.postcopy
   (self : arrival.PendingArrival) (image : Slice Std.U8) :
@@ -692,72 +1765,76 @@ def arrival.PendingArrival.impl.postcopy
   if i1 != self.frame.payload_len
   then ok (core.result.Result.Err (self, layout.NativeWireError.Length))
   else
-    let r ← profile.AdmittedExtent.impl.branch self.extent image
-    match r with
-    | core.result.Result.Ok branch =>
-      let b ←
-        match self.extent with
-        | profile.AdmittedExtent.Value => ok false
-        | profile.AdmittedExtent.HeaderOnly => ok false
-        | profile.AdmittedExtent.EqualExtent => ok true
-      if b
-      then
+    let ap ← layout.NativeWire.impl.access self.wire
+    let (expected_base, expected_capacity) ←
+      view.AccessPath.impl.judged_storage ap self.frame
+    let b ←
+      arrival.image_matches_judged_storage expected_base expected_capacity
+        image
+    if b
+    then
+      let r ← profile.AdmittedExtent.impl.branch self.extent image
+      match r with
+      | core.result.Result.Ok branch =>
         let b1 ←
-          match branch with
-          | profile.AccessBranch.Value => ok true
-          | profile.AccessBranch.HeaderOnly => ok false
+          match self.extent with
+          | profile.AdmittedExtent.Value => ok false
+          | profile.AdmittedExtent.HeaderOnly => ok false
+          | profile.AdmittedExtent.EqualExtent => ok true
         if b1
         then
-          let r1 ← layout.NativeWire.impl.value_identity self.wire self.frame
-          match r1 with
-          | core.result.Result.Ok _ =>
-            let ap ← layout.NativeWire.impl.access self.wire
+          let b2 ←
+            match branch with
+            | profile.AccessBranch.Value => ok true
+            | profile.AccessBranch.HeaderOnly => ok false
+          if b2
+          then
+            let r1 ←
+              layout.NativeWire.impl.value_identity self.wire self.frame
+            match r1 with
+            | core.result.Result.Ok _ =>
+              let sk ← lease.StorageKey.impl.for_frame self.frame ap
+              ok (core.result.Result.Ok
+                {
+                  wire := self.wire,
+                  image,
+                  branch,
+                  lease_key := sk,
+                  screened := self.screened,
+                  expected_sender := self.expected_sender,
+                  reply := self.reply
+                })
+            | core.result.Result.Err why =>
+              ok (core.result.Result.Err (self, why))
+          else
             let sk ← lease.StorageKey.impl.for_frame self.frame ap
-            let nl ← layout.NativeWire.impl.layout self.wire
-            let np ← layout.NativeWire.impl.profile self.wire
             ok (core.result.Result.Ok
               {
+                wire := self.wire,
                 image,
                 branch,
                 lease_key := sk,
-                agreed_layout := nl,
-                route_profile := np,
-                screened := self.screened
+                screened := self.screened,
+                expected_sender := self.expected_sender,
+                reply := self.reply
               })
-          | core.result.Result.Err why =>
-            ok (core.result.Result.Err (self, why))
         else
-          let ap ← layout.NativeWire.impl.access self.wire
           let sk ← lease.StorageKey.impl.for_frame self.frame ap
-          let nl ← layout.NativeWire.impl.layout self.wire
-          let np ← layout.NativeWire.impl.profile self.wire
           ok (core.result.Result.Ok
             {
+              wire := self.wire,
               image,
               branch,
               lease_key := sk,
-              agreed_layout := nl,
-              route_profile := np,
-              screened := self.screened
+              screened := self.screened,
+              expected_sender := self.expected_sender,
+              reply := self.reply
             })
-      else
-        let ap ← layout.NativeWire.impl.access self.wire
-        let sk ← lease.StorageKey.impl.for_frame self.frame ap
-        let nl ← layout.NativeWire.impl.layout self.wire
-        let np ← layout.NativeWire.impl.profile self.wire
-        ok (core.result.Result.Ok
-          {
-            image,
-            branch,
-            lease_key := sk,
-            agreed_layout := nl,
-            route_profile := np,
-            screened := self.screened
-          })
-    | core.result.Result.Err why => ok (core.result.Result.Err (self, why))
+      | core.result.Result.Err why => ok (core.result.Result.Err (self, why))
+    else ok (core.result.Result.Err (self, layout.NativeWireError.Storage))
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::ScreenedArrival<'a>}::preflight]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 100:4-108:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::ScreenedArrival<'a, 'f>}::preflight]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 189:4-200:5
     Visibility: public -/
 def arrival.ScreenedArrival.impl.preflight
   (self : arrival.ScreenedArrival) (payload : Slice Std.U8) :
@@ -774,64 +1851,91 @@ def arrival.ScreenedArrival.impl.preflight
       ok (core.result.Result.Err why)
   | core.result.Result.Err why => ok (core.result.Result.Err why)
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::PendingArrival<'_0>}::extent]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 140:4-142:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::PendingArrival<'a, 'f>}::extent]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 269:4-271:5
     Visibility: public -/
 def arrival.PendingArrival.impl.extent
   (self : arrival.PendingArrival) : Result profile.AdmittedExtent := do
   ok self.extent
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::PendingArrival<'_0>}::is_screened]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 146:4-148:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::PendingArrival<'a, 'f>}::is_screened]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 275:4-277:5
     Visibility: public -/
 def arrival.PendingArrival.impl.is_screened
   (self : arrival.PendingArrival) : Result Bool := do
   ok self.screened
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'i>}::image]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 242:4-244:5
+/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::profile]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 700:4-702:5
     Visibility: public -/
-def arrival.AdmittedArrival.impl.image
-  (self : arrival.AdmittedArrival) : Result (Slice Std.U8) := do
-  ok self.image
+def layout.NativeWire.impl.profile
+  (self : layout.NativeWire) : Result profile.NativeProfile := do
+  ok self.route_profile
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'i>}::branch]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 248:4-250:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'a, 'i>}::plain_image]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 388:4-393:5
+    Visibility: public -/
+def arrival.AdmittedArrival.impl.plain_image
+  (self : arrival.AdmittedArrival) : Result (Option (Slice Std.U8)) := do
+  let np ← layout.NativeWire.impl.profile self.wire
+  match np with
+  | profile.NativeProfile.Plain => ok (some self.image)
+  | profile.NativeProfile.Topic => ok none
+  | profile.NativeProfile.Request => ok none
+  | profile.NativeProfile.Response => ok none
+
+/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'a, 'i>}::image_len]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 397:4-399:5
+    Visibility: public -/
+def arrival.AdmittedArrival.impl.image_len
+  (self : arrival.AdmittedArrival) : Result Std.Usize := do
+  ok (Slice.len self.image)
+
+/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'a, 'i>}::branch]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 403:4-405:5
     Visibility: public -/
 def arrival.AdmittedArrival.impl.branch
   (self : arrival.AdmittedArrival) : Result profile.AccessBranch := do
   ok self.branch
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'i>}::key]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 254:4-256:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'a, 'i>}::key]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 409:4-411:5
     Visibility: public -/
 def arrival.AdmittedArrival.impl.key
   (self : arrival.AdmittedArrival) : Result lease.StorageKey := do
   ok self.lease_key
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'i>}::layout]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 260:4-262:5
+/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::layout]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 694:4-696:5
+    Visibility: public -/
+def layout.NativeWire.impl.layout
+  (self : layout.NativeWire) : Result layout.NativeLayout := do
+  ok self.agreed_layout
+
+/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'a, 'i>}::layout]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 415:4-417:5
     Visibility: public -/
 def arrival.AdmittedArrival.impl.layout
   (self : arrival.AdmittedArrival) : Result layout.NativeLayout := do
-  ok self.agreed_layout
+  layout.NativeWire.impl.layout self.wire
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'i>}::header_len]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 266:4-268:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'a, 'i>}::header_len]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 421:4-423:5
     Visibility: public -/
 def arrival.AdmittedArrival.impl.header_len
   (self : arrival.AdmittedArrival) : Result Std.U32 := do
-  profile.NativeProfile.impl.header_len self.route_profile
+  let np ← layout.NativeWire.impl.profile self.wire
+  profile.NativeProfile.impl.header_len np
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'i>}::profile]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 272:4-274:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'a, 'i>}::profile]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 427:4-429:5
     Visibility: public -/
 def arrival.AdmittedArrival.impl.profile
   (self : arrival.AdmittedArrival) : Result profile.NativeProfile := do
-  ok self.route_profile
+  layout.NativeWire.impl.profile self.wire
 
-/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'i>}::is_screened]:
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 278:4-280:5
+/-- [up_wire_native::arrival::{up_wire_native::arrival::AdmittedArrival<'a, 'i>}::is_screened]:
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 433:4-435:5
     Visibility: public -/
 def arrival.AdmittedArrival.impl.is_screened
   (self : arrival.AdmittedArrival) : Result Bool := do
@@ -1032,15 +2136,27 @@ def copy_plan.CopyPlan.impl.copied_payload_bytes
       | some _ => ok self.witnessed_len
     | profile.AdmittedExtent.EqualExtent => ok none
 
+/-- [up_wire_native::layout::MAX_RELEASED_SPANS]
+    Source: 'crates/up-wire-native/src/layout.rs', lines 19:0-19:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def layout.MAX_RELEASED_SPANS : Std.Usize := 32#usize
+
+/-- [up_wire_native::layout::MAX_DECLARED_SENDERS]
+    Source: 'crates/up-wire-native/src/layout.rs', lines 22:0-22:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def layout.MAX_DECLARED_SENDERS : Std.Usize := 16#usize
+
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::ExtentCeiling}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 23:15-23:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 30:15-30:20
     Visibility: public -/
 def layout.ExtentCeiling.Insts.CoreCloneClone.clone
   (self : layout.ExtentCeiling) : Result layout.ExtentCeiling := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::ExtentCeiling}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 23:15-23:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 30:15-30:20 -/
 @[reducible]
 def layout.ExtentCeiling.Insts.CoreCloneClone : core.clone.Clone
   layout.ExtentCeiling := {
@@ -1048,7 +2164,7 @@ def layout.ExtentCeiling.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::ExtentCeiling}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 23:9-23:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 30:9-30:13 -/
 @[reducible]
 def layout.ExtentCeiling.Insts.CoreMarkerCopy : core.marker.Copy
   layout.ExtentCeiling := {
@@ -1056,54 +2172,62 @@ def layout.ExtentCeiling.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::{up_wire_native::layout::ExtentCeiling}::V1]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 31:4-31:69
+    Source: 'crates/up-wire-native/src/layout.rs', lines 38:4-38:69
     Visibility: public -/
 @[global_simps, irreducible]
 def layout.ExtentCeiling.impl.V1 : layout.ExtentCeiling :=
   { max_octets := 8192#u32 }
 
 /-- [up_wire_native::layout::{up_wire_native::layout::ExtentCeiling}::new]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 35:4-37:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 42:4-44:5
     Visibility: public -/
 def layout.ExtentCeiling.impl.new
   (max_octets : Std.U32) : Result layout.ExtentCeiling := do
   ok { max_octets }
 
-/-- [up_wire_native::layout::{up_wire_native::layout::ExtentCeiling}::try_from_u64]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 44:4-53:5
-    Visibility: public -/
-def layout.ExtentCeiling.impl.try_from_u64
-  (max_octets : Std.U64) :
-  Result (core.result.Result layout.ExtentCeiling layout.NativeWireError)
-  := do
-  if max_octets > 4294967295#u64
-  then ok (core.result.Result.Err layout.NativeWireError.Extent)
+/-- [up_wire_native::layout::u64_to_u32_checked]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 211:0-218:1 -/
+def layout.u64_to_u32_checked (value : Std.U64) : Result (Option Std.U32) := do
+  if value > 4294967295#u64
+  then ok none
   else
-    let a ← lift (core.num.U64.to_le_bytes max_octets)
+    let a ← lift (core.num.U64.to_le_bytes value)
     let b0 ← Array.index_usize a 0#usize
     let b1 ← Array.index_usize a 1#usize
     let b2 ← Array.index_usize a 2#usize
     let b3 ← Array.index_usize a 3#usize
     let i ←
       lift (core.num.U32.from_le_bytes (Array.make 4#usize [ b0, b1, b2, b3 ]))
-    ok (core.result.Result.Ok { max_octets := i })
+    ok (some i)
+
+/-- [up_wire_native::layout::{up_wire_native::layout::ExtentCeiling}::try_from_u64]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 51:4-56:5
+    Visibility: public -/
+def layout.ExtentCeiling.impl.try_from_u64
+  (max_octets : Std.U64) :
+  Result (core.result.Result layout.ExtentCeiling layout.NativeWireError)
+  := do
+  let o ← layout.u64_to_u32_checked max_octets
+  match o with
+  | none => ok (core.result.Result.Err layout.NativeWireError.Extent)
+  | some narrow => ok (core.result.Result.Ok { max_octets := narrow })
 
 /-- [up_wire_native::layout::{up_wire_native::layout::ExtentCeiling}::octets]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 57:4-59:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 60:4-62:5
     Visibility: public -/
 def layout.ExtentCeiling.impl.octets
   (self : layout.ExtentCeiling) : Result Std.U32 := do
   ok self.max_octets
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::ScalarKind}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 64:15-64:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 67:15-67:20
     Visibility: public -/
 def layout.ScalarKind.Insts.CoreCloneClone.clone
   (self : layout.ScalarKind) : Result layout.ScalarKind := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::ScalarKind}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 64:15-64:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 67:15-67:20 -/
 @[reducible]
 def layout.ScalarKind.Insts.CoreCloneClone : core.clone.Clone layout.ScalarKind
   := {
@@ -1111,7 +2235,7 @@ def layout.ScalarKind.Insts.CoreCloneClone : core.clone.Clone layout.ScalarKind
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::ScalarKind}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 64:9-64:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 67:9-67:13 -/
 @[reducible]
 def layout.ScalarKind.Insts.CoreMarkerCopy : core.marker.Copy layout.ScalarKind
   := {
@@ -1119,7 +2243,7 @@ def layout.ScalarKind.Insts.CoreMarkerCopy : core.marker.Copy layout.ScalarKind
 }
 
 /-- [up_wire_native::layout::{up_wire_native::layout::ScalarKind}::width]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 93:4-100:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 96:4-103:5
     Visibility: public -/
 def layout.ScalarKind.impl.width
   (self : layout.ScalarKind) : Result Std.U32 := do
@@ -1136,14 +2260,14 @@ def layout.ScalarKind.impl.width
   | layout.ScalarKind.F64 => ok 8#u32
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::FieldSpan}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 105:15-105:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 108:15-108:20
     Visibility: public -/
 def layout.FieldSpan.Insts.CoreCloneClone.clone
   (self : layout.FieldSpan) : Result layout.FieldSpan := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::FieldSpan}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 105:15-105:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 108:15-108:20 -/
 @[reducible]
 def layout.FieldSpan.Insts.CoreCloneClone : core.clone.Clone layout.FieldSpan
   := {
@@ -1151,7 +2275,7 @@ def layout.FieldSpan.Insts.CoreCloneClone : core.clone.Clone layout.FieldSpan
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::FieldSpan}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 105:9-105:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 108:9-108:13 -/
 @[reducible]
 def layout.FieldSpan.Insts.CoreMarkerCopy : core.marker.Copy layout.FieldSpan
   := {
@@ -1159,14 +2283,14 @@ def layout.FieldSpan.Insts.CoreMarkerCopy : core.marker.Copy layout.FieldSpan
 }
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::NativeWireError}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 117:15-117:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 120:15-120:20
     Visibility: public -/
 def layout.NativeWireError.Insts.CoreCloneClone.clone
   (self : layout.NativeWireError) : Result layout.NativeWireError := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::NativeWireError}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 117:15-117:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 120:15-120:20 -/
 @[reducible]
 def layout.NativeWireError.Insts.CoreCloneClone : core.clone.Clone
   layout.NativeWireError := {
@@ -1174,7 +2298,7 @@ def layout.NativeWireError.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::NativeWireError}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 117:9-117:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 120:9-120:13 -/
 @[reducible]
 def layout.NativeWireError.Insts.CoreMarkerCopy : core.marker.Copy
   layout.NativeWireError := {
@@ -1182,7 +2306,7 @@ def layout.NativeWireError.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::{impl core::cmp::PartialEq<up_wire_native::layout::NativeWireError> for up_wire_native::layout::NativeWireError}::eq]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 117:22-117:31
+    Source: 'crates/up-wire-native/src/layout.rs', lines 120:22-120:31
     Visibility: public -/
 def layout.NativeWireError.Insts.CoreCmpPartialEqNativeWireError.eq
   (self : layout.NativeWireError) (other : layout.NativeWireError) :
@@ -1193,7 +2317,7 @@ def layout.NativeWireError.Insts.CoreCmpPartialEqNativeWireError.eq
   ok (self1 = other1)
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::cmp::PartialEq<up_wire_native::layout::NativeWireError> for up_wire_native::layout::NativeWireError}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 117:22-117:31 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 120:22-120:31 -/
 @[reducible]
 def layout.NativeWireError.Insts.CoreCmpPartialEqNativeWireError :
   core.cmp.PartialEq layout.NativeWireError layout.NativeWireError := {
@@ -1201,14 +2325,14 @@ def layout.NativeWireError.Insts.CoreCmpPartialEqNativeWireError :
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::StructuralPartialEq for up_wire_native::layout::NativeWireError}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 117:22-117:31 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 120:22-120:31 -/
 @[reducible]
 def layout.NativeWireError.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq layout.NativeWireError := {
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::cmp::Eq for up_wire_native::layout::NativeWireError}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 117:33-117:35 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 120:33-120:35 -/
 @[reducible]
 impl_def layout.NativeWireError.Insts.CoreCmpEq : core.cmp.Eq
   layout.NativeWireError := {
@@ -1218,14 +2342,14 @@ impl_def layout.NativeWireError.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::NativeLayout}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 171:15-171:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 174:15-174:20
     Visibility: public -/
 def layout.NativeLayout.Insts.CoreCloneClone.clone
   (self : layout.NativeLayout) : Result layout.NativeLayout := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::NativeLayout}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 171:15-171:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 174:15-174:20 -/
 @[reducible]
 def layout.NativeLayout.Insts.CoreCloneClone : core.clone.Clone
   layout.NativeLayout := {
@@ -1233,7 +2357,7 @@ def layout.NativeLayout.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::NativeLayout}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 171:9-171:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 174:9-174:13 -/
 @[reducible]
 def layout.NativeLayout.Insts.CoreMarkerCopy : core.marker.Copy
   layout.NativeLayout := {
@@ -1241,7 +2365,7 @@ def layout.NativeLayout.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::{impl core::cmp::PartialEq<up_wire_native::layout::NativeLayout> for up_wire_native::layout::NativeLayout}::eq]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 171:22-171:31
+    Source: 'crates/up-wire-native/src/layout.rs', lines 174:22-174:31
     Visibility: public -/
 def layout.NativeLayout.Insts.CoreCmpPartialEqNativeLayout.eq
   (self : layout.NativeLayout) (other : layout.NativeLayout) :
@@ -1252,7 +2376,7 @@ def layout.NativeLayout.Insts.CoreCmpPartialEqNativeLayout.eq
   else ok false
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::cmp::PartialEq<up_wire_native::layout::NativeLayout> for up_wire_native::layout::NativeLayout}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 171:22-171:31 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 174:22-174:31 -/
 @[reducible]
 def layout.NativeLayout.Insts.CoreCmpPartialEqNativeLayout : core.cmp.PartialEq
   layout.NativeLayout layout.NativeLayout := {
@@ -1260,21 +2384,21 @@ def layout.NativeLayout.Insts.CoreCmpPartialEqNativeLayout : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::StructuralPartialEq for up_wire_native::layout::NativeLayout}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 171:22-171:31 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 174:22-174:31 -/
 @[reducible]
 def layout.NativeLayout.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq layout.NativeLayout := {
 }
 
 /-- [up_wire_native::layout::{impl core::cmp::Eq for up_wire_native::layout::NativeLayout}::assert_fields_are_eq]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 171:33-171:35
+    Source: 'crates/up-wire-native/src/layout.rs', lines 174:33-174:35
     Visibility: public -/
 def layout.NativeLayout.Insts.CoreCmpEq.assert_fields_are_eq
   (self : layout.NativeLayout) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::cmp::Eq for up_wire_native::layout::NativeLayout}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 171:33-171:35 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 174:33-174:35 -/
 @[reducible]
 def layout.NativeLayout.Insts.CoreCmpEq : core.cmp.Eq layout.NativeLayout := {
   partialEqInst := layout.NativeLayout.Insts.CoreCmpPartialEqNativeLayout
@@ -1283,14 +2407,14 @@ def layout.NativeLayout.Insts.CoreCmpEq : core.cmp.Eq layout.NativeLayout := {
 }
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::LayoutExtent}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 180:15-180:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 183:15-183:20
     Visibility: public -/
 def layout.LayoutExtent.Insts.CoreCloneClone.clone
   (self : layout.LayoutExtent) : Result layout.LayoutExtent := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::LayoutExtent}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 180:15-180:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 183:15-183:20 -/
 @[reducible]
 def layout.LayoutExtent.Insts.CoreCloneClone : core.clone.Clone
   layout.LayoutExtent := {
@@ -1298,7 +2422,7 @@ def layout.LayoutExtent.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::LayoutExtent}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 180:9-180:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 183:9-183:13 -/
 @[reducible]
 def layout.LayoutExtent.Insts.CoreMarkerCopy : core.marker.Copy
   layout.LayoutExtent := {
@@ -1306,7 +2430,7 @@ def layout.LayoutExtent.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::{impl core::cmp::PartialEq<up_wire_native::layout::LayoutExtent> for up_wire_native::layout::LayoutExtent}::eq]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 180:22-180:31
+    Source: 'crates/up-wire-native/src/layout.rs', lines 183:22-183:31
     Visibility: public -/
 def layout.LayoutExtent.Insts.CoreCmpPartialEqLayoutExtent.eq
   (self : layout.LayoutExtent) (other : layout.LayoutExtent) :
@@ -1317,7 +2441,7 @@ def layout.LayoutExtent.Insts.CoreCmpPartialEqLayoutExtent.eq
   else ok false
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::cmp::PartialEq<up_wire_native::layout::LayoutExtent> for up_wire_native::layout::LayoutExtent}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 180:22-180:31 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 183:22-183:31 -/
 @[reducible]
 def layout.LayoutExtent.Insts.CoreCmpPartialEqLayoutExtent : core.cmp.PartialEq
   layout.LayoutExtent layout.LayoutExtent := {
@@ -1325,21 +2449,21 @@ def layout.LayoutExtent.Insts.CoreCmpPartialEqLayoutExtent : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::StructuralPartialEq for up_wire_native::layout::LayoutExtent}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 180:22-180:31 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 183:22-183:31 -/
 @[reducible]
 def layout.LayoutExtent.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq layout.LayoutExtent := {
 }
 
 /-- [up_wire_native::layout::{impl core::cmp::Eq for up_wire_native::layout::LayoutExtent}::assert_fields_are_eq]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 180:33-180:35
+    Source: 'crates/up-wire-native/src/layout.rs', lines 183:33-183:35
     Visibility: public -/
 def layout.LayoutExtent.Insts.CoreCmpEq.assert_fields_are_eq
   (self : layout.LayoutExtent) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::cmp::Eq for up_wire_native::layout::LayoutExtent}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 180:33-180:35 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 183:33-183:35 -/
 @[reducible]
 def layout.LayoutExtent.Insts.CoreCmpEq : core.cmp.Eq layout.LayoutExtent := {
   partialEqInst := layout.LayoutExtent.Insts.CoreCmpPartialEqLayoutExtent
@@ -1347,8 +2471,13 @@ def layout.LayoutExtent.Insts.CoreCmpEq : core.cmp.Eq layout.LayoutExtent := {
     layout.LayoutExtent.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
+/-- [up_wire_native::layout::u32_to_usize]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 198:0-200:1 -/
+def layout.u32_to_usize (value : Std.U32) : Result Std.Usize := do
+  ok (UScalar.cast .Usize value)
+
 /-- [up_wire_native::layout::is_power_of_two_u32]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 202:0-204:1 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 222:0-224:1 -/
 def layout.is_power_of_two_u32 (value : Std.U32) : Result Bool := do
   if value != 0#u32
   then
@@ -1358,7 +2487,7 @@ def layout.is_power_of_two_u32 (value : Std.U32) : Result Bool := do
   else ok false
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeLayout}::new]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 245:4-254:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 265:4-274:5
     Visibility: public -/
 def layout.NativeLayout.impl.new
   (size : Std.U32) (alignment : Std.U32) :
@@ -1372,14 +2501,14 @@ def layout.NativeLayout.impl.new
   else ok (core.result.Result.Err layout.NativeWireError.Layout)
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeLayout}::size]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 258:4-260:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 278:4-280:5
     Visibility: public -/
 def layout.NativeLayout.impl.size
   (self : layout.NativeLayout) : Result Std.U32 := do
   ok self.size_bytes
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeLayout}::spans_ordered]: loop body 0:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 299:8-309:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 319:8-329:5
     Visibility: public -/
 @[rust_loop_body]
 def layout.NativeLayout.impl.spans_ordered_loop.body
@@ -1410,7 +2539,7 @@ def layout.NativeLayout.impl.spans_ordered_loop.body
     else ok (done false)
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeLayout}::spans_ordered]: loop 0:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 299:8-309:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 319:8-329:5
     Visibility: public -/
 @[rust_loop]
 def layout.NativeLayout.impl.spans_ordered_loop
@@ -1424,7 +2553,7 @@ def layout.NativeLayout.impl.spans_ordered_loop
     (idx, next)
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeLayout}::spans_ordered]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 295:4-309:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 315:4-329:5
     Visibility: public -/
 def layout.NativeLayout.impl.spans_ordered
   (self : layout.NativeLayout) (spans : Slice layout.FieldSpan) :
@@ -1434,14 +2563,14 @@ def layout.NativeLayout.impl.spans_ordered
   layout.NativeLayout.impl.spans_ordered_loop 0#usize spans limit 0#u64
 
 /-- [up_wire_native::layout::{up_wire_native::layout::LayoutExtent}::value_offset]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 315:4-317:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 335:4-337:5
     Visibility: public -/
 def layout.LayoutExtent.impl.value_offset
   (self : layout.LayoutExtent) : Result Std.U64 := do
   ok self.offset_bytes
 
 /-- [up_wire_native::layout::{up_wire_native::layout::LayoutExtent}::exceeds_ceiling]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 327:4-329:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 347:4-349:5
     Visibility: public -/
 def layout.LayoutExtent.impl.exceeds_ceiling
   (self : layout.LayoutExtent) (ceiling : layout.ExtentCeiling) :
@@ -1451,14 +2580,14 @@ def layout.LayoutExtent.impl.exceeds_ceiling
   ok (self.outer_bytes > i)
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::LayoutAgreement}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 334:15-334:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 361:15-361:20
     Visibility: public -/
 def layout.LayoutAgreement.Insts.CoreCloneClone.clone
   (self : layout.LayoutAgreement) : Result layout.LayoutAgreement := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::LayoutAgreement}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 334:15-334:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 361:15-361:20 -/
 @[reducible]
 def layout.LayoutAgreement.Insts.CoreCloneClone : core.clone.Clone
   layout.LayoutAgreement := {
@@ -1466,7 +2595,7 @@ def layout.LayoutAgreement.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::LayoutAgreement}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 334:9-334:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 361:9-361:13 -/
 @[reducible]
 def layout.LayoutAgreement.Insts.CoreMarkerCopy : core.marker.Copy
   layout.LayoutAgreement := {
@@ -1474,14 +2603,14 @@ def layout.LayoutAgreement.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::DeclarationCheck}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 345:15-345:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 380:15-380:20
     Visibility: public -/
 def layout.DeclarationCheck.Insts.CoreCloneClone.clone
   (self : layout.DeclarationCheck) : Result layout.DeclarationCheck := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::DeclarationCheck}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 345:15-345:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 380:15-380:20 -/
 @[reducible]
 def layout.DeclarationCheck.Insts.CoreCloneClone : core.clone.Clone
   layout.DeclarationCheck := {
@@ -1489,45 +2618,22 @@ def layout.DeclarationCheck.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::DeclarationCheck}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 345:9-345:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 380:9-380:13 -/
 @[reducible]
 def layout.DeclarationCheck.Insts.CoreMarkerCopy : core.marker.Copy
   layout.DeclarationCheck := {
   cloneInst := layout.DeclarationCheck.Insts.CoreCloneClone
 }
 
-/-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::ReleaseCheck}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 356:15-356:20
-    Visibility: public -/
-def layout.ReleaseCheck.Insts.CoreCloneClone.clone
-  (self : layout.ReleaseCheck) : Result layout.ReleaseCheck := do
-  ok self
-
-/-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::ReleaseCheck}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 356:15-356:20 -/
-@[reducible]
-def layout.ReleaseCheck.Insts.CoreCloneClone : core.clone.Clone
-  layout.ReleaseCheck := {
-  clone := layout.ReleaseCheck.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::ReleaseCheck}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 356:9-356:13 -/
-@[reducible]
-def layout.ReleaseCheck.Insts.CoreMarkerCopy : core.marker.Copy
-  layout.ReleaseCheck := {
-  cloneInst := layout.ReleaseCheck.Insts.CoreCloneClone
-}
-
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::RegistryState}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 369:15-369:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 391:15-391:20
     Visibility: public -/
 def layout.RegistryState.Insts.CoreCloneClone.clone
   (self : layout.RegistryState) : Result layout.RegistryState := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::RegistryState}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 369:15-369:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 391:15-391:20 -/
 @[reducible]
 def layout.RegistryState.Insts.CoreCloneClone : core.clone.Clone
   layout.RegistryState := {
@@ -1535,30 +2641,30 @@ def layout.RegistryState.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::RegistryState}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 369:9-369:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 391:9-391:13 -/
 @[reducible]
 def layout.RegistryState.Insts.CoreMarkerCopy : core.marker.Copy
   layout.RegistryState := {
   cloneInst := layout.RegistryState.Insts.CoreCloneClone
 }
 
-/-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::LayoutEvidence}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 383:15-383:20
+/-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::LayoutEvidence<'s>}::clone]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 413:15-413:20
     Visibility: public -/
 def layout.LayoutEvidence.Insts.CoreCloneClone.clone
   (self : layout.LayoutEvidence) : Result layout.LayoutEvidence := do
   ok self
 
-/-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::LayoutEvidence}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 383:15-383:20 -/
+/-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::LayoutEvidence<'s>}]
+    Source: 'crates/up-wire-native/src/layout.rs', lines 413:15-413:20 -/
 @[reducible]
 def layout.LayoutEvidence.Insts.CoreCloneClone : core.clone.Clone
   layout.LayoutEvidence := {
   clone := layout.LayoutEvidence.Insts.CoreCloneClone.clone
 }
 
-/-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::LayoutEvidence}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 383:9-383:13 -/
+/-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::LayoutEvidence<'s>}]
+    Source: 'crates/up-wire-native/src/layout.rs', lines 413:9-413:13 -/
 @[reducible]
 def layout.LayoutEvidence.Insts.CoreMarkerCopy : core.marker.Copy
   layout.LayoutEvidence := {
@@ -1566,14 +2672,14 @@ def layout.LayoutEvidence.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::EncodingEvidence}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 398:15-398:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 432:15-432:20
     Visibility: public -/
 def layout.EncodingEvidence.Insts.CoreCloneClone.clone
   (self : layout.EncodingEvidence) : Result layout.EncodingEvidence := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::EncodingEvidence}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 398:15-398:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 432:15-432:20 -/
 @[reducible]
 def layout.EncodingEvidence.Insts.CoreCloneClone : core.clone.Clone
   layout.EncodingEvidence := {
@@ -1581,7 +2687,7 @@ def layout.EncodingEvidence.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::EncodingEvidence}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 398:9-398:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 432:9-432:13 -/
 @[reducible]
 def layout.EncodingEvidence.Insts.CoreMarkerCopy : core.marker.Copy
   layout.EncodingEvidence := {
@@ -1589,14 +2695,14 @@ def layout.EncodingEvidence.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::AccessEvidence}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 410:15-410:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 444:15-444:20
     Visibility: public -/
 def layout.AccessEvidence.Insts.CoreCloneClone.clone
   (self : layout.AccessEvidence) : Result layout.AccessEvidence := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::AccessEvidence}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 410:15-410:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 444:15-444:20 -/
 @[reducible]
 def layout.AccessEvidence.Insts.CoreCloneClone : core.clone.Clone
   layout.AccessEvidence := {
@@ -1604,7 +2710,7 @@ def layout.AccessEvidence.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::AccessEvidence}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 410:9-410:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 444:9-444:13 -/
 @[reducible]
 def layout.AccessEvidence.Insts.CoreMarkerCopy : core.marker.Copy
   layout.AccessEvidence := {
@@ -1612,14 +2718,14 @@ def layout.AccessEvidence.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::WriterRequirement}::clone]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 421:15-421:20
+    Source: 'crates/up-wire-native/src/layout.rs', lines 455:15-455:20
     Visibility: public -/
 def layout.WriterRequirement.Insts.CoreCloneClone.clone
   (self : layout.WriterRequirement) : Result layout.WriterRequirement := do
   ok self
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::clone::Clone for up_wire_native::layout::WriterRequirement}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 421:15-421:20 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 455:15-455:20 -/
 @[reducible]
 def layout.WriterRequirement.Insts.CoreCloneClone : core.clone.Clone
   layout.WriterRequirement := {
@@ -1627,7 +2733,7 @@ def layout.WriterRequirement.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::layout::{impl core::marker::Copy for up_wire_native::layout::WriterRequirement}]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 421:9-421:13 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 455:9-455:13 -/
 @[reducible]
 def layout.WriterRequirement.Insts.CoreMarkerCopy : core.marker.Copy
   layout.WriterRequirement := {
@@ -1635,7 +2741,7 @@ def layout.WriterRequirement.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::layout::identifier_refused]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 469:0-480:1 -/
+    Source: 'crates/up-wire-native/src/layout.rs', lines 511:0-522:1 -/
 def layout.identifier_refused
   (header : Std.U32) (encoding : Std.U16) (registry : layout.RegistryState) :
   Result Bool
@@ -1658,8 +2764,219 @@ def layout.identifier_refused
     | layout.RegistryState.Unselected => ok true
     | layout.RegistryState.Invalid => ok true
 
+/-- [up_wire_native::layout::spans_shift_in_bounds]: loop body 0:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 528:4-540:1 -/
+@[rust_loop_body]
+def layout.spans_shift_in_bounds_loop.body
+  (gap_usize : Std.Usize) (spans : Slice layout.FieldSpan) (idx : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      layout.FieldSpan) spans idx
+  match o with
+  | none => ok (done true)
+  | some span =>
+    let len ← layout.u32_to_usize span.size
+    let i ← layout.u32_to_usize span.offset
+    let o1 ← lift (Usize.checked_add gap_usize i)
+    match o1 with
+    | none => ok (done false)
+    | some off =>
+      let o2 ← lift (Usize.checked_add off len)
+      let b := core.option.Option.is_none o2
+      if b
+      then ok (done false)
+      else
+        let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+        ok (cont idx1)
+
+/-- [up_wire_native::layout::spans_shift_in_bounds]: loop 0:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 528:4-540:1 -/
+@[rust_loop]
+def layout.spans_shift_in_bounds_loop
+  (idx : Std.Usize) (gap_usize : Std.Usize) (spans : Slice layout.FieldSpan) :
+  Result Bool
+  := do
+  loop
+    (fun idx1 => layout.spans_shift_in_bounds_loop.body gap_usize spans idx1)
+    idx
+
+/-- [up_wire_native::layout::spans_shift_in_bounds]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 526:0-540:1 -/
+@[reducible]
+def layout.spans_shift_in_bounds
+  (gap_usize : Std.Usize) (spans : Slice layout.FieldSpan) : Result Bool := do
+  layout.spans_shift_in_bounds_loop 0#usize gap_usize spans
+
+/-- [up_wire_native::layout::write_shifted_spans]: loop body 0:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 545:4-553:5 -/
+@[rust_loop_body]
+def layout.write_shifted_spans_loop.body
+  (gap_usize : Std.Usize) (spans : Slice layout.FieldSpan) (idx : Std.Usize)
+  (dest : Slice up_wire_e2e.profile1.CoveredSpan) :
+  Result (ControlFlow (Std.Usize × (Slice up_wire_e2e.profile1.CoveredSpan))
+    (Slice up_wire_e2e.profile1.CoveredSpan))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      layout.FieldSpan) spans idx
+  match o with
+  | none => ok (done dest)
+  | some span =>
+    let (o1, get_mut_back) ←
+      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice
+        up_wire_e2e.profile1.CoveredSpan) dest idx
+    let dest1 ←
+      match o1 with
+      | none => ok (get_mut_back none)
+      | some _ =>
+        do
+        let i ← layout.u32_to_usize span.offset
+        let i1 ← lift (core.num.Usize.saturating_add gap_usize i)
+        let i2 ← layout.u32_to_usize span.size
+        ok (get_mut_back (some { offset := i1, len := i2 }))
+    let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+    ok (cont (idx1, dest1))
+
+/-- [up_wire_native::layout::write_shifted_spans]: loop 0:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 545:4-553:5 -/
+@[rust_loop]
+def layout.write_shifted_spans_loop
+  (idx : Std.Usize) (dest : Slice up_wire_e2e.profile1.CoveredSpan)
+  (gap_usize : Std.Usize) (spans : Slice layout.FieldSpan) :
+  Result (Slice up_wire_e2e.profile1.CoveredSpan)
+  := do
+  loop
+    (fun (idx1, dest1) => layout.write_shifted_spans_loop.body gap_usize spans
+      idx1 dest1)
+    (idx, dest)
+
+/-- [up_wire_native::layout::write_shifted_spans]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 543:0-554:1 -/
+@[reducible]
+def layout.write_shifted_spans
+  (dest : Slice up_wire_e2e.profile1.CoveredSpan) (gap_usize : Std.Usize)
+  (spans : Slice layout.FieldSpan) :
+  Result (Slice up_wire_e2e.profile1.CoveredSpan)
+  := do
+  layout.write_shifted_spans_loop 0#usize dest gap_usize spans
+
+/-- [up_wire_native::layout::write_declared_senders]: loop body 0:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 559:4-564:5 -/
+@[rust_loop_body]
+def layout.write_declared_senders_loop.body
+  (senders : Slice up_wire_e2e.data_id.DataId) (idx : Std.Usize)
+  (dest : Slice up_wire_e2e.data_id.DataId) :
+  Result (ControlFlow (Std.Usize × (Slice up_wire_e2e.data_id.DataId)) (Slice
+    up_wire_e2e.data_id.DataId))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      up_wire_e2e.data_id.DataId) senders idx
+  match o with
+  | none => ok (done dest)
+  | some _ =>
+    let (o1, get_mut_back) ←
+      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice
+        up_wire_e2e.data_id.DataId) dest idx
+    let dest1 ←
+      match o1 with
+      | none => ok (get_mut_back none)
+      | some _ => ok (get_mut_back o)
+    let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+    ok (cont (idx1, dest1))
+
+/-- [up_wire_native::layout::write_declared_senders]: loop 0:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 559:4-564:5 -/
+@[rust_loop]
+def layout.write_declared_senders_loop
+  (idx : Std.Usize) (dest : Slice up_wire_e2e.data_id.DataId)
+  (senders : Slice up_wire_e2e.data_id.DataId) :
+  Result (Slice up_wire_e2e.data_id.DataId)
+  := do
+  loop
+    (fun (idx1, dest1) => layout.write_declared_senders_loop.body senders idx1
+      dest1)
+    (idx, dest)
+
+/-- [up_wire_native::layout::write_declared_senders]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 557:0-565:1 -/
+@[reducible]
+def layout.write_declared_senders
+  (dest : Slice up_wire_e2e.data_id.DataId)
+  (senders : Slice up_wire_e2e.data_id.DataId) :
+  Result (Slice up_wire_e2e.data_id.DataId)
+  := do
+  layout.write_declared_senders_loop 0#usize dest senders
+
+/-- [up_wire_native::layout::check_preshift_gap]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 569:0-596:1 -/
+def layout.check_preshift_gap
+  (value : layout.NativeLayout) (header : Std.U32)
+  (spans_opt : Option (Slice layout.FieldSpan)) :
+  Result (core.result.Result Std.Usize layout.NativeWireError)
+  := do
+  match spans_opt with
+  | none => ok (core.result.Result.Err layout.NativeWireError.Spans)
+  | some spans =>
+    let i := Slice.len spans
+    if i > layout.MAX_RELEASED_SPANS
+    then ok (core.result.Result.Err layout.NativeWireError.Spans)
+    else
+      let b ← layout.NativeLayout.impl.spans_ordered value spans
+      if b
+      then
+        let i1 ← layout.NativeLayout.impl.size value
+        if i1 > 0#u32
+        then
+          let b1 ← core.slice.Slice.is_empty spans
+          if b1
+          then ok (core.result.Result.Err layout.NativeWireError.Spans)
+          else
+            let i2 ← layout.NativeLayout.impl.value_offset value header
+            let i3 ← layout.u32_to_u64 header
+            let gap_u64 ← lift (core.num.U64.saturating_sub i2 i3)
+            let o ← layout.u64_to_u32_checked gap_u64
+            match o with
+            | none => ok (core.result.Result.Err layout.NativeWireError.Spans)
+            | some gap =>
+              let gap_usize ← layout.u32_to_usize gap
+              let b2 ← layout.spans_shift_in_bounds gap_usize spans
+              if b2
+              then ok (core.result.Result.Ok gap_usize)
+              else ok (core.result.Result.Err layout.NativeWireError.Spans)
+        else
+          let i2 ← layout.NativeLayout.impl.value_offset value header
+          let i3 ← layout.u32_to_u64 header
+          let gap_u64 ← lift (core.num.U64.saturating_sub i2 i3)
+          let o ← layout.u64_to_u32_checked gap_u64
+          match o with
+          | none => ok (core.result.Result.Err layout.NativeWireError.Spans)
+          | some gap =>
+            let gap_usize ← layout.u32_to_usize gap
+            let b1 ← layout.spans_shift_in_bounds gap_usize spans
+            if b1
+            then ok (core.result.Result.Ok gap_usize)
+            else ok (core.result.Result.Err layout.NativeWireError.Spans)
+      else ok (core.result.Result.Err layout.NativeWireError.Spans)
+
+/-- [up_wire_native::layout::fill_shifted_spans]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 599:0-611:1 -/
+def layout.fill_shifted_spans
+  (dest : Slice up_wire_e2e.profile1.CoveredSpan) (gap_usize : Std.Usize)
+  (spans_opt : Option (Slice layout.FieldSpan)) :
+  Result (Std.Usize × (Slice up_wire_e2e.profile1.CoveredSpan))
+  := do
+  match spans_opt with
+  | none => ok (0#usize, dest)
+  | some spans =>
+    let dest1 ← layout.write_shifted_spans dest gap_usize spans
+    let i := Slice.len spans
+    ok (i, dest1)
+
 /-- [up_wire_native::view::{up_wire_native::view::AccessPath}::is_eligible]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 166:4-176:5
+    Source: 'crates/up-wire-native/src/view.rs', lines 254:4-264:5
     Visibility: public -/
 def view.AccessPath.impl.is_eligible
   (self : view.AccessPath) (agreed : layout.NativeLayout)
@@ -1683,7 +3000,7 @@ def profile.NativeProfile.impl.is_supported_header
        else ok (len = 48#u64)
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::setup]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 489:4-534:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 624:4-690:5
     Visibility: public -/
 def layout.NativeWire.impl.setup
   (request : layout.WireSetup) :
@@ -1696,53 +3013,506 @@ def layout.NativeWire.impl.setup
   let b ← profile.NativeProfile.impl.is_supported_header i
   if b
   then
-    let b1 ←
-      match request.value_layout.agreement with
-      | layout.LayoutAgreement.Matching => ok true
-      | layout.LayoutAgreement.Divergent => ok false
-    if b1
-    then
+    match request.value_layout.agreement with
+    | layout.LayoutAgreement.Matching =>
       let i1 ← layout.NativeLayout.impl.alignment request.value_layout.value
       if i1 = 0#u32
       then ok (core.result.Result.Err layout.NativeWireError.Layout)
       else
-        let b2 ←
+        let b1 ←
           layout.identifier_refused header request.encoding.encoding_id
             request.encoding.registry
-        if b2
+        if b1
         then ok (core.result.Result.Err layout.NativeWireError.Identifier)
         else
           if header != 0#u32
           then
-            let b3 ←
-              layout.LayoutExtent.impl.exceeds_ceiling extent request.ceiling
-            if b3
-            then ok (core.result.Result.Err layout.NativeWireError.Extent)
+            let i2 := Slice.len request.declared_senders
+            if i2 > layout.MAX_DECLARED_SENDERS
+            then ok (core.result.Result.Err layout.NativeWireError.Identifier)
             else
-              let b4 ←
+              if header != 0#u32
+              then
+                let b2 ←
+                  layout.LayoutExtent.impl.exceeds_ceiling extent
+                    request.ceiling
+                if b2
+                then ok (core.result.Result.Err layout.NativeWireError.Extent)
+                else
+                  let b3 ←
+                    view.AccessPath.impl.is_eligible request.access.path
+                      request.value_layout.value header
+                      request.access.copy_service
+                  if b3
+                  then
+                    match request.value_layout.declaration with
+                    | layout.DeclarationCheck.Flattened =>
+                      let b4 ← layout.is_power_of_two_u32 i1
+                      if b4
+                      then
+                        if header != 0#u32
+                        then
+                          let r ←
+                            layout.check_preshift_gap
+                              request.value_layout.value header
+                              request.value_layout.spans
+                          match r with
+                          | core.result.Result.Ok gap =>
+                            let a :=
+                              Array.repeat 32#usize
+                                { offset := 0#usize, len := 0#usize }
+                            let di ←
+                              up_wire_e2e.data_id.DataId.impl.new 0#u32
+                            let a1 := Array.repeat 16#usize di
+                            if header != 0#u32
+                            then
+                              let (s, to_slice_mut_back) ←
+                                lift (Array.to_slice_mut a)
+                              let (i3, s1) ←
+                                layout.fill_shifted_spans s gap
+                                  request.value_layout.spans
+                              let (s2, to_slice_mut_back1) ←
+                                lift (Array.to_slice_mut a1)
+                              let s3 ←
+                                layout.write_declared_senders s2
+                                  request.declared_senders
+                              let i4 := Slice.len request.declared_senders
+                              let a2 := to_slice_mut_back s1
+                              let a3 := to_slice_mut_back1 s3
+                              ok (core.result.Result.Ok
+                                {
+                                  agreed_layout := request.value_layout.value,
+                                  route_profile := request.route,
+                                  extent_ceiling := request.ceiling,
+                                  encoding_raw := request.encoding.encoding_id,
+                                  access_path := request.access.path,
+                                  service := request.access.copy_service,
+                                  writer := request.writer,
+                                  covered_spans := a2,
+                                  covered_span_count := i3,
+                                  declared_senders := a3,
+                                  declared_sender_count := i4
+                                })
+                            else
+                              ok (core.result.Result.Ok
+                                {
+                                  agreed_layout := request.value_layout.value,
+                                  route_profile := request.route,
+                                  extent_ceiling := request.ceiling,
+                                  encoding_raw := request.encoding.encoding_id,
+                                  access_path := request.access.path,
+                                  service := request.access.copy_service,
+                                  writer := request.writer,
+                                  covered_spans := a,
+                                  covered_span_count := 0#usize,
+                                  declared_senders := a1,
+                                  declared_sender_count := 0#usize
+                                })
+                          | core.result.Result.Err why =>
+                            ok (core.result.Result.Err why)
+                        else
+                          let a :=
+                            Array.repeat 32#usize
+                              { offset := 0#usize, len := 0#usize }
+                          let di ← up_wire_e2e.data_id.DataId.impl.new 0#u32
+                          let a1 := Array.repeat 16#usize di
+                          if header != 0#u32
+                          then
+                            let (s, to_slice_mut_back) ←
+                              lift (Array.to_slice_mut a)
+                            let (i3, s1) ←
+                              layout.fill_shifted_spans s 0#usize
+                                request.value_layout.spans
+                            let (s2, to_slice_mut_back1) ←
+                              lift (Array.to_slice_mut a1)
+                            let s3 ←
+                              layout.write_declared_senders s2
+                                request.declared_senders
+                            let i4 := Slice.len request.declared_senders
+                            let a2 := to_slice_mut_back s1
+                            let a3 := to_slice_mut_back1 s3
+                            ok (core.result.Result.Ok
+                              {
+                                agreed_layout := request.value_layout.value,
+                                route_profile := request.route,
+                                extent_ceiling := request.ceiling,
+                                encoding_raw := request.encoding.encoding_id,
+                                access_path := request.access.path,
+                                service := request.access.copy_service,
+                                writer := request.writer,
+                                covered_spans := a2,
+                                covered_span_count := i3,
+                                declared_senders := a3,
+                                declared_sender_count := i4
+                              })
+                          else
+                            ok (core.result.Result.Ok
+                              {
+                                agreed_layout := request.value_layout.value,
+                                route_profile := request.route,
+                                extent_ceiling := request.ceiling,
+                                encoding_raw := request.encoding.encoding_id,
+                                access_path := request.access.path,
+                                service := request.access.copy_service,
+                                writer := request.writer,
+                                covered_spans := a,
+                                covered_span_count := 0#usize,
+                                declared_senders := a1,
+                                declared_sender_count := 0#usize
+                              })
+                      else
+                        ok (core.result.Result.Err
+                          layout.NativeWireError.Layout)
+                    | layout.DeclarationCheck.Rejected =>
+                      ok (core.result.Result.Err layout.NativeWireError.Layout)
+                  else ok (core.result.Result.Err layout.NativeWireError.Path)
+              else
+                let b2 ←
+                  view.AccessPath.impl.is_eligible request.access.path
+                    request.value_layout.value header
+                    request.access.copy_service
+                if b2
+                then
+                  match request.value_layout.declaration with
+                  | layout.DeclarationCheck.Flattened =>
+                    let b3 ← layout.is_power_of_two_u32 i1
+                    if b3
+                    then
+                      if header != 0#u32
+                      then
+                        let r ←
+                          layout.check_preshift_gap request.value_layout.value
+                            header request.value_layout.spans
+                        match r with
+                        | core.result.Result.Ok gap =>
+                          let a :=
+                            Array.repeat 32#usize
+                              { offset := 0#usize, len := 0#usize }
+                          let di ← up_wire_e2e.data_id.DataId.impl.new 0#u32
+                          let a1 := Array.repeat 16#usize di
+                          if header != 0#u32
+                          then
+                            let (s, to_slice_mut_back) ←
+                              lift (Array.to_slice_mut a)
+                            let (i3, s1) ←
+                              layout.fill_shifted_spans s gap
+                                request.value_layout.spans
+                            let (s2, to_slice_mut_back1) ←
+                              lift (Array.to_slice_mut a1)
+                            let s3 ←
+                              layout.write_declared_senders s2
+                                request.declared_senders
+                            let i4 := Slice.len request.declared_senders
+                            let a2 := to_slice_mut_back s1
+                            let a3 := to_slice_mut_back1 s3
+                            ok (core.result.Result.Ok
+                              {
+                                agreed_layout := request.value_layout.value,
+                                route_profile := request.route,
+                                extent_ceiling := request.ceiling,
+                                encoding_raw := request.encoding.encoding_id,
+                                access_path := request.access.path,
+                                service := request.access.copy_service,
+                                writer := request.writer,
+                                covered_spans := a2,
+                                covered_span_count := i3,
+                                declared_senders := a3,
+                                declared_sender_count := i4
+                              })
+                          else
+                            ok (core.result.Result.Ok
+                              {
+                                agreed_layout := request.value_layout.value,
+                                route_profile := request.route,
+                                extent_ceiling := request.ceiling,
+                                encoding_raw := request.encoding.encoding_id,
+                                access_path := request.access.path,
+                                service := request.access.copy_service,
+                                writer := request.writer,
+                                covered_spans := a,
+                                covered_span_count := 0#usize,
+                                declared_senders := a1,
+                                declared_sender_count := 0#usize
+                              })
+                        | core.result.Result.Err why =>
+                          ok (core.result.Result.Err why)
+                      else
+                        let a :=
+                          Array.repeat 32#usize
+                            { offset := 0#usize, len := 0#usize }
+                        let di ← up_wire_e2e.data_id.DataId.impl.new 0#u32
+                        let a1 := Array.repeat 16#usize di
+                        if header != 0#u32
+                        then
+                          let (s, to_slice_mut_back) ←
+                            lift (Array.to_slice_mut a)
+                          let (i3, s1) ←
+                            layout.fill_shifted_spans s 0#usize
+                              request.value_layout.spans
+                          let (s2, to_slice_mut_back1) ←
+                            lift (Array.to_slice_mut a1)
+                          let s3 ←
+                            layout.write_declared_senders s2
+                              request.declared_senders
+                          let i4 := Slice.len request.declared_senders
+                          let a2 := to_slice_mut_back s1
+                          let a3 := to_slice_mut_back1 s3
+                          ok (core.result.Result.Ok
+                            {
+                              agreed_layout := request.value_layout.value,
+                              route_profile := request.route,
+                              extent_ceiling := request.ceiling,
+                              encoding_raw := request.encoding.encoding_id,
+                              access_path := request.access.path,
+                              service := request.access.copy_service,
+                              writer := request.writer,
+                              covered_spans := a2,
+                              covered_span_count := i3,
+                              declared_senders := a3,
+                              declared_sender_count := i4
+                            })
+                        else
+                          ok (core.result.Result.Ok
+                            {
+                              agreed_layout := request.value_layout.value,
+                              route_profile := request.route,
+                              extent_ceiling := request.ceiling,
+                              encoding_raw := request.encoding.encoding_id,
+                              access_path := request.access.path,
+                              service := request.access.copy_service,
+                              writer := request.writer,
+                              covered_spans := a,
+                              covered_span_count := 0#usize,
+                              declared_senders := a1,
+                              declared_sender_count := 0#usize
+                            })
+                    else
+                      ok (core.result.Result.Err layout.NativeWireError.Layout)
+                  | layout.DeclarationCheck.Rejected =>
+                    ok (core.result.Result.Err layout.NativeWireError.Layout)
+                else ok (core.result.Result.Err layout.NativeWireError.Path)
+          else
+            if header != 0#u32
+            then
+              let b2 ←
+                layout.LayoutExtent.impl.exceeds_ceiling extent request.ceiling
+              if b2
+              then ok (core.result.Result.Err layout.NativeWireError.Extent)
+              else
+                let b3 ←
+                  view.AccessPath.impl.is_eligible request.access.path
+                    request.value_layout.value header
+                    request.access.copy_service
+                if b3
+                then
+                  match request.value_layout.declaration with
+                  | layout.DeclarationCheck.Flattened =>
+                    let b4 ← layout.is_power_of_two_u32 i1
+                    if b4
+                    then
+                      if header != 0#u32
+                      then
+                        let r ←
+                          layout.check_preshift_gap request.value_layout.value
+                            header request.value_layout.spans
+                        match r with
+                        | core.result.Result.Ok gap =>
+                          let a :=
+                            Array.repeat 32#usize
+                              { offset := 0#usize, len := 0#usize }
+                          let di ← up_wire_e2e.data_id.DataId.impl.new 0#u32
+                          let a1 := Array.repeat 16#usize di
+                          if header != 0#u32
+                          then
+                            let (s, to_slice_mut_back) ←
+                              lift (Array.to_slice_mut a)
+                            let (i2, s1) ←
+                              layout.fill_shifted_spans s gap
+                                request.value_layout.spans
+                            let (s2, to_slice_mut_back1) ←
+                              lift (Array.to_slice_mut a1)
+                            let s3 ←
+                              layout.write_declared_senders s2
+                                request.declared_senders
+                            let i3 := Slice.len request.declared_senders
+                            let a2 := to_slice_mut_back s1
+                            let a3 := to_slice_mut_back1 s3
+                            ok (core.result.Result.Ok
+                              {
+                                agreed_layout := request.value_layout.value,
+                                route_profile := request.route,
+                                extent_ceiling := request.ceiling,
+                                encoding_raw := request.encoding.encoding_id,
+                                access_path := request.access.path,
+                                service := request.access.copy_service,
+                                writer := request.writer,
+                                covered_spans := a2,
+                                covered_span_count := i2,
+                                declared_senders := a3,
+                                declared_sender_count := i3
+                              })
+                          else
+                            ok (core.result.Result.Ok
+                              {
+                                agreed_layout := request.value_layout.value,
+                                route_profile := request.route,
+                                extent_ceiling := request.ceiling,
+                                encoding_raw := request.encoding.encoding_id,
+                                access_path := request.access.path,
+                                service := request.access.copy_service,
+                                writer := request.writer,
+                                covered_spans := a,
+                                covered_span_count := 0#usize,
+                                declared_senders := a1,
+                                declared_sender_count := 0#usize
+                              })
+                        | core.result.Result.Err why =>
+                          ok (core.result.Result.Err why)
+                      else
+                        let a :=
+                          Array.repeat 32#usize
+                            { offset := 0#usize, len := 0#usize }
+                        let di ← up_wire_e2e.data_id.DataId.impl.new 0#u32
+                        let a1 := Array.repeat 16#usize di
+                        if header != 0#u32
+                        then
+                          let (s, to_slice_mut_back) ←
+                            lift (Array.to_slice_mut a)
+                          let (i2, s1) ←
+                            layout.fill_shifted_spans s 0#usize
+                              request.value_layout.spans
+                          let (s2, to_slice_mut_back1) ←
+                            lift (Array.to_slice_mut a1)
+                          let s3 ←
+                            layout.write_declared_senders s2
+                              request.declared_senders
+                          let i3 := Slice.len request.declared_senders
+                          let a2 := to_slice_mut_back s1
+                          let a3 := to_slice_mut_back1 s3
+                          ok (core.result.Result.Ok
+                            {
+                              agreed_layout := request.value_layout.value,
+                              route_profile := request.route,
+                              extent_ceiling := request.ceiling,
+                              encoding_raw := request.encoding.encoding_id,
+                              access_path := request.access.path,
+                              service := request.access.copy_service,
+                              writer := request.writer,
+                              covered_spans := a2,
+                              covered_span_count := i2,
+                              declared_senders := a3,
+                              declared_sender_count := i3
+                            })
+                        else
+                          ok (core.result.Result.Ok
+                            {
+                              agreed_layout := request.value_layout.value,
+                              route_profile := request.route,
+                              extent_ceiling := request.ceiling,
+                              encoding_raw := request.encoding.encoding_id,
+                              access_path := request.access.path,
+                              service := request.access.copy_service,
+                              writer := request.writer,
+                              covered_spans := a,
+                              covered_span_count := 0#usize,
+                              declared_senders := a1,
+                              declared_sender_count := 0#usize
+                            })
+                    else
+                      ok (core.result.Result.Err layout.NativeWireError.Layout)
+                  | layout.DeclarationCheck.Rejected =>
+                    ok (core.result.Result.Err layout.NativeWireError.Layout)
+                else ok (core.result.Result.Err layout.NativeWireError.Path)
+            else
+              let b2 ←
                 view.AccessPath.impl.is_eligible request.access.path
                   request.value_layout.value header request.access.copy_service
-              if b4
+              if b2
               then
-                let b5 ←
-                  match request.value_layout.declaration with
-                  | layout.DeclarationCheck.Flattened => ok false
-                  | layout.DeclarationCheck.Rejected => ok true
-                if b5
-                then ok (core.result.Result.Err layout.NativeWireError.Layout)
-                else
-                  let b6 ← layout.is_power_of_two_u32 i1
-                  if b6
+                match request.value_layout.declaration with
+                | layout.DeclarationCheck.Flattened =>
+                  let b3 ← layout.is_power_of_two_u32 i1
+                  if b3
                   then
                     if header != 0#u32
                     then
-                      let b7 ←
-                        match request.value_layout.release with
-                        | layout.ReleaseCheck.Complete => ok true
-                        | layout.ReleaseCheck.Missing => ok false
-                        | layout.ReleaseCheck.Inconsistent => ok false
-                      if b7
+                      let r ←
+                        layout.check_preshift_gap request.value_layout.value
+                          header request.value_layout.spans
+                      match r with
+                      | core.result.Result.Ok gap =>
+                        let a :=
+                          Array.repeat 32#usize
+                            { offset := 0#usize, len := 0#usize }
+                        let di ← up_wire_e2e.data_id.DataId.impl.new 0#u32
+                        let a1 := Array.repeat 16#usize di
+                        if header != 0#u32
+                        then
+                          let (s, to_slice_mut_back) ←
+                            lift (Array.to_slice_mut a)
+                          let (i2, s1) ←
+                            layout.fill_shifted_spans s gap
+                              request.value_layout.spans
+                          let (s2, to_slice_mut_back1) ←
+                            lift (Array.to_slice_mut a1)
+                          let s3 ←
+                            layout.write_declared_senders s2
+                              request.declared_senders
+                          let i3 := Slice.len request.declared_senders
+                          let a2 := to_slice_mut_back s1
+                          let a3 := to_slice_mut_back1 s3
+                          ok (core.result.Result.Ok
+                            {
+                              agreed_layout := request.value_layout.value,
+                              route_profile := request.route,
+                              extent_ceiling := request.ceiling,
+                              encoding_raw := request.encoding.encoding_id,
+                              access_path := request.access.path,
+                              service := request.access.copy_service,
+                              writer := request.writer,
+                              covered_spans := a2,
+                              covered_span_count := i2,
+                              declared_senders := a3,
+                              declared_sender_count := i3
+                            })
+                        else
+                          ok (core.result.Result.Ok
+                            {
+                              agreed_layout := request.value_layout.value,
+                              route_profile := request.route,
+                              extent_ceiling := request.ceiling,
+                              encoding_raw := request.encoding.encoding_id,
+                              access_path := request.access.path,
+                              service := request.access.copy_service,
+                              writer := request.writer,
+                              covered_spans := a,
+                              covered_span_count := 0#usize,
+                              declared_senders := a1,
+                              declared_sender_count := 0#usize
+                            })
+                      | core.result.Result.Err why =>
+                        ok (core.result.Result.Err why)
+                    else
+                      let a :=
+                        Array.repeat 32#usize
+                          { offset := 0#usize, len := 0#usize }
+                      let di ← up_wire_e2e.data_id.DataId.impl.new 0#u32
+                      let a1 := Array.repeat 16#usize di
+                      if header != 0#u32
                       then
+                        let (s, to_slice_mut_back) ←
+                          lift (Array.to_slice_mut a)
+                        let (i2, s1) ←
+                          layout.fill_shifted_spans s 0#usize
+                            request.value_layout.spans
+                        let (s2, to_slice_mut_back1) ←
+                          lift (Array.to_slice_mut a1)
+                        let s3 ←
+                          layout.write_declared_senders s2
+                            request.declared_senders
+                        let i3 := Slice.len request.declared_senders
+                        let a2 := to_slice_mut_back s1
+                        let a3 := to_slice_mut_back1 s3
                         ok (core.result.Result.Ok
                           {
                             agreed_layout := request.value_layout.value,
@@ -1751,94 +3521,127 @@ def layout.NativeWire.impl.setup
                             encoding_raw := request.encoding.encoding_id,
                             access_path := request.access.path,
                             service := request.access.copy_service,
-                            writer := request.writer
+                            writer := request.writer,
+                            covered_spans := a2,
+                            covered_span_count := i2,
+                            declared_senders := a3,
+                            declared_sender_count := i3
                           })
                       else
-                        ok (core.result.Result.Err
-                          layout.NativeWireError.Spans)
-                    else
-                      ok (core.result.Result.Ok
-                        {
-                          agreed_layout := request.value_layout.value,
-                          route_profile := request.route,
-                          extent_ceiling := request.ceiling,
-                          encoding_raw := request.encoding.encoding_id,
-                          access_path := request.access.path,
-                          service := request.access.copy_service,
-                          writer := request.writer
-                        })
+                        ok (core.result.Result.Ok
+                          {
+                            agreed_layout := request.value_layout.value,
+                            route_profile := request.route,
+                            extent_ceiling := request.ceiling,
+                            encoding_raw := request.encoding.encoding_id,
+                            access_path := request.access.path,
+                            service := request.access.copy_service,
+                            writer := request.writer,
+                            covered_spans := a,
+                            covered_span_count := 0#usize,
+                            declared_senders := a1,
+                            declared_sender_count := 0#usize
+                          })
                   else
                     ok (core.result.Result.Err layout.NativeWireError.Layout)
+                | layout.DeclarationCheck.Rejected =>
+                  ok (core.result.Result.Err layout.NativeWireError.Layout)
               else ok (core.result.Result.Err layout.NativeWireError.Path)
-          else
-            let b3 ←
-              view.AccessPath.impl.is_eligible request.access.path
-                request.value_layout.value header request.access.copy_service
-            if b3
-            then
-              let b4 ←
-                match request.value_layout.declaration with
-                | layout.DeclarationCheck.Flattened => ok false
-                | layout.DeclarationCheck.Rejected => ok true
-              if b4
-              then ok (core.result.Result.Err layout.NativeWireError.Layout)
-              else
-                let b5 ← layout.is_power_of_two_u32 i1
-                if b5
-                then
-                  if header != 0#u32
-                  then
-                    let b6 ←
-                      match request.value_layout.release with
-                      | layout.ReleaseCheck.Complete => ok true
-                      | layout.ReleaseCheck.Missing => ok false
-                      | layout.ReleaseCheck.Inconsistent => ok false
-                    if b6
-                    then
-                      ok (core.result.Result.Ok
-                        {
-                          agreed_layout := request.value_layout.value,
-                          route_profile := request.route,
-                          extent_ceiling := request.ceiling,
-                          encoding_raw := request.encoding.encoding_id,
-                          access_path := request.access.path,
-                          service := request.access.copy_service,
-                          writer := request.writer
-                        })
-                    else
-                      ok (core.result.Result.Err layout.NativeWireError.Spans)
-                  else
-                    ok (core.result.Result.Ok
-                      {
-                        agreed_layout := request.value_layout.value,
-                        route_profile := request.route,
-                        extent_ceiling := request.ceiling,
-                        encoding_raw := request.encoding.encoding_id,
-                        access_path := request.access.path,
-                        service := request.access.copy_service,
-                        writer := request.writer
-                      })
-                else ok (core.result.Result.Err layout.NativeWireError.Layout)
-            else ok (core.result.Result.Err layout.NativeWireError.Path)
-    else ok (core.result.Result.Err layout.NativeWireError.Layout)
+    | layout.LayoutAgreement.Divergent =>
+      ok (core.result.Result.Err layout.NativeWireError.Layout)
   else ok (core.result.Result.Err layout.NativeWireError.Header)
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::ceiling]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 550:4-552:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 706:4-708:5
     Visibility: public -/
 def layout.NativeWire.impl.ceiling
   (self : layout.NativeWire) : Result layout.ExtentCeiling := do
   ok self.extent_ceiling
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::encoding_id]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 556:4-558:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 712:4-714:5
     Visibility: public -/
 def layout.NativeWire.impl.encoding_id
   (self : layout.NativeWire) : Result Std.U16 := do
   ok self.encoding_raw
 
+/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::covered_spans]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 731:4-736:5
+    Visibility: public -/
+def layout.NativeWire.impl.covered_spans
+  (self : layout.NativeWire) :
+  Result (Slice up_wire_e2e.profile1.CoveredSpan)
+  := do
+  let s ← lift (Array.to_slice self.covered_spans)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+      up_wire_e2e.profile1.CoveredSpan) s
+      { «end» := self.covered_span_count }
+  match o with
+  | none =>
+    ok (Array.to_slice (Std.Array.empty up_wire_e2e.profile1.CoveredSpan))
+  | some spans => ok spans
+
+/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::declared_senders]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 741:4-746:5
+    Visibility: public -/
+def layout.NativeWire.impl.declared_senders
+  (self : layout.NativeWire) : Result (Slice up_wire_e2e.data_id.DataId) := do
+  let s ← lift (Array.to_slice self.declared_senders)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+      up_wire_e2e.data_id.DataId) s { «end» := self.declared_sender_count }
+  match o with
+  | none => ok (Array.to_slice (Std.Array.empty up_wire_e2e.data_id.DataId))
+  | some senders => ok senders
+
+/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::is_declared_sender]: loop body 0:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 753:8-760:5
+    Visibility: public -/
+@[rust_loop_body]
+def layout.NativeWire.impl.is_declared_sender_loop.body
+  (sender : up_wire_e2e.data_id.DataId)
+  (declared : Slice up_wire_e2e.data_id.DataId) (idx : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      up_wire_e2e.data_id.DataId) declared idx
+  match o with
+  | none => ok (done false)
+  | some entry =>
+    if entry.raw = sender.raw
+    then ok (done true)
+    else
+      let idx1 ← lift (core.num.Usize.saturating_add idx 1#usize)
+      ok (cont idx1)
+
+/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::is_declared_sender]: loop 0:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 753:8-760:5
+    Visibility: public -/
+@[rust_loop]
+def layout.NativeWire.impl.is_declared_sender_loop
+  (idx : Std.Usize) (sender : up_wire_e2e.data_id.DataId)
+  (declared : Slice up_wire_e2e.data_id.DataId) :
+  Result Bool
+  := do
+  loop
+    (fun idx1 => layout.NativeWire.impl.is_declared_sender_loop.body sender
+      declared idx1)
+    idx
+
+/-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::is_declared_sender]:
+    Source: 'crates/up-wire-native/src/layout.rs', lines 750:4-760:5
+    Visibility: public -/
+def layout.NativeWire.impl.is_declared_sender
+  (self : layout.NativeWire) (sender : up_wire_e2e.data_id.DataId) :
+  Result Bool
+  := do
+  let declared ← layout.NativeWire.impl.declared_senders self
+  layout.NativeWire.impl.is_declared_sender_loop 0#usize sender declared
+
 /-- [up_wire_native::lease::{up_wire_native::lease::DeadlineBound}::is_timely]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 71:4-76:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 78:4-83:5
     Visibility: public -/
 def lease.DeadlineBound.impl.is_timely
   (self : lease.DeadlineBound) : Result Bool := do
@@ -1847,7 +3650,7 @@ def lease.DeadlineBound.impl.is_timely
   | some time => ok (time <= self.limit)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::WaitPolicy}::is_live]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 137:4-148:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 144:4-155:5
     Visibility: public -/
 def lease.WaitPolicy.impl.is_live (self : lease.WaitPolicy) : Result Bool := do
   match self with
@@ -1863,7 +3666,7 @@ def lease.WaitPolicy.impl.is_live (self : lease.WaitPolicy) : Result Bool := do
     else ok false
 
 /-- [up_wire_native::lease::{up_wire_native::lease::WaitPolicy}::advance]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 152:4-167:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 159:4-174:5
     Visibility: public -/
 def lease.WaitPolicy.impl.advance
   (self : lease.WaitPolicy) (signal : lease.WaitSignal) :
@@ -1926,7 +3729,7 @@ def profile.NativeProfile.impl.event_ok
       | some _ => lease.DeadlineBound.impl.is_timely operation
 
 /-- [up_wire_native::lease::{up_wire_native::lease::WaitPolicy}::wall_reading]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 171:4-179:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 178:4-186:5
     Visibility: public -/
 def lease.WaitPolicy.impl.wall_reading
   (self : lease.WaitPolicy) : Result (Option Std.U64) := do
@@ -1938,7 +3741,7 @@ def lease.WaitPolicy.impl.wall_reading
     | some bound => ok bound.observed
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::screen]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 628:4-691:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 825:4-928:5
     Visibility: public -/
 def layout.NativeWire.impl.screen
   (self : layout.NativeWire) (frame : view.ArrivalFrame)
@@ -1951,122 +3754,98 @@ def layout.NativeWire.impl.screen
       profile.NativeProfile.impl.event_ok profile.NativeProfile.Plain
         check.wait
     if b
-    then ok (core.result.Result.Ok { wire := self, frame })
+    then
+      ok (core.result.Result.Ok
+        { wire := self, frame, expected_sender := none, reply := none })
     else ok (core.result.Result.Err lease.BorrowError.Deadline)
   | profile.NativeProfile.Topic =>
-    let b ←
-      match check.sender with
-      | arrival.SenderMembership.Declared => ok true
-      | arrival.SenderMembership.Undeclared => ok false
-    if b
-    then
-      let b1 ←
-        profile.NativeProfile.impl.event_ok profile.NativeProfile.Topic
-          check.wait
-      if b1
+    match check.sender with
+    | none => ok (core.result.Result.Err lease.BorrowError.Membership)
+    | some sender =>
+      let b ← layout.NativeWire.impl.is_declared_sender self sender
+      if b
       then
-        let (pp, b2) ←
-          match frame.presence with
-          | view.PayloadPresence.Present =>
-            ok (view.PayloadPresence.Present, true)
-          | view.PayloadPresence.Absent =>
-            ok (view.PayloadPresence.Absent, false)
-        if b2
+        let b1 ←
+          profile.NativeProfile.impl.event_ok profile.NativeProfile.Topic
+            check.wait
+        if b1
         then
-          if frame.encoding_id != self.encoding_raw
-          then ok (core.result.Result.Err lease.BorrowError.Unprotected)
-          else
-            ok (core.result.Result.Ok
-              { wire := self, frame := { frame with presence := pp } })
-        else ok (core.result.Result.Err lease.BorrowError.Unprotected)
-      else ok (core.result.Result.Err lease.BorrowError.Deadline)
-    else ok (core.result.Result.Err lease.BorrowError.Membership)
+          let (pp, b2) ←
+            match frame.presence with
+            | view.PayloadPresence.Present =>
+              ok (view.PayloadPresence.Present, true)
+            | view.PayloadPresence.Absent =>
+              ok (view.PayloadPresence.Absent, false)
+          if b2
+          then
+            if frame.encoding_id != self.encoding_raw
+            then ok (core.result.Result.Err lease.BorrowError.Unprotected)
+            else
+              ok (core.result.Result.Ok
+                {
+                  wire := self,
+                  frame := { frame with presence := pp },
+                  expected_sender := check.sender,
+                  reply := none
+                })
+          else ok (core.result.Result.Err lease.BorrowError.Unprotected)
+        else ok (core.result.Result.Err lease.BorrowError.Deadline)
+      else ok (core.result.Result.Err lease.BorrowError.Membership)
   | profile.NativeProfile.Request =>
-    let b ←
-      match check.sender with
-      | arrival.SenderMembership.Declared => ok true
-      | arrival.SenderMembership.Undeclared => ok false
-    if b
-    then
-      let b1 ←
-        profile.NativeProfile.impl.event_ok profile.NativeProfile.Request
-          check.wait
-      if b1
+    match check.sender with
+    | none => ok (core.result.Result.Err lease.BorrowError.Membership)
+    | some sender =>
+      let b ← layout.NativeWire.impl.is_declared_sender self sender
+      if b
       then
-        let (pp, b2) ←
-          match frame.presence with
-          | view.PayloadPresence.Present =>
-            ok (view.PayloadPresence.Present, true)
-          | view.PayloadPresence.Absent =>
-            ok (view.PayloadPresence.Absent, false)
-        if b2
+        let b1 ←
+          profile.NativeProfile.impl.event_ok profile.NativeProfile.Request
+            check.wait
+        if b1
         then
-          if frame.encoding_id != self.encoding_raw
-          then ok (core.result.Result.Err lease.BorrowError.Unprotected)
-          else
-            ok (core.result.Result.Ok
-              { wire := self, frame := { frame with presence := pp } })
-        else ok (core.result.Result.Err lease.BorrowError.Unprotected)
-      else ok (core.result.Result.Err lease.BorrowError.Deadline)
-    else ok (core.result.Result.Err lease.BorrowError.Membership)
+          let (pp, b2) ←
+            match frame.presence with
+            | view.PayloadPresence.Present =>
+              ok (view.PayloadPresence.Present, true)
+            | view.PayloadPresence.Absent =>
+              ok (view.PayloadPresence.Absent, false)
+          if b2
+          then
+            if frame.encoding_id != self.encoding_raw
+            then ok (core.result.Result.Err lease.BorrowError.Unprotected)
+            else
+              ok (core.result.Result.Ok
+                {
+                  wire := self,
+                  frame := { frame with presence := pp },
+                  expected_sender := check.sender,
+                  reply := none
+                })
+          else ok (core.result.Result.Err lease.BorrowError.Unprotected)
+        else ok (core.result.Result.Err lease.BorrowError.Deadline)
+      else ok (core.result.Result.Err lease.BorrowError.Membership)
   | profile.NativeProfile.Response =>
-    let b ←
-      match check.call_tie with
-      | arrival.CallTieCheck.Matched => ok true
-      | arrival.CallTieCheck.Unmatched => ok false
-    if b
-    then
-      let b1 ←
-        match check.sender with
-        | arrival.SenderMembership.Declared => ok true
-        | arrival.SenderMembership.Undeclared => ok false
-      if b1
+    match check.response with
+    | none => ok (core.result.Result.Err lease.BorrowError.Tie)
+    | some resp =>
+      let b ← arrival.PendingCall.impl.correlates resp.call resp.observed
+      if b
       then
-        let o ← lease.WaitPolicy.impl.wall_reading check.wait
-        match o with
-        | none => ok (core.result.Result.Err lease.BorrowError.Clock)
-        | some now =>
-          if now > check.call_deadline
-          then ok (core.result.Result.Err lease.BorrowError.Deadline)
-          else
-            match check.response_ttl with
-            | none =>
-              let b2 ←
-                profile.NativeProfile.impl.event_ok
-                  profile.NativeProfile.Response check.wait
-              if b2
-              then
-                let (pp, b3) ←
-                  match frame.presence with
-                  | view.PayloadPresence.Present =>
-                    ok (view.PayloadPresence.Present, true)
-                  | view.PayloadPresence.Absent =>
-                    ok (view.PayloadPresence.Absent, false)
-                if b3
-                then
-                  if frame.encoding_id != self.encoding_raw
-                  then
-                    ok (core.result.Result.Err lease.BorrowError.Unprotected)
-                  else
-                    ok (core.result.Result.Ok
-                      { wire := self, frame := { frame with presence := pp } })
-                else ok (core.result.Result.Err lease.BorrowError.Unprotected)
-              else ok (core.result.Result.Err lease.BorrowError.Operation)
-            | some ttl =>
-              if ttl > 0#u64
-              then
-                let aged ←
-                  match check.response_created with
-                  | none => ok true
-                  | some created =>
-                    do
-                    let o1 ← lift (U64.checked_add created ttl)
-                    match o1 with
-                    | none => ok false
-                    | some expires_at => ok (expires_at < now)
-                if aged
-                then ok (core.result.Result.Err lease.BorrowError.ResponseAge)
-                else
+        match check.sender with
+        | none => ok (core.result.Result.Err lease.BorrowError.Membership)
+        | some sender =>
+          let b1 ← layout.NativeWire.impl.is_declared_sender self sender
+          if b1
+          then
+            let o ← lease.WaitPolicy.impl.wall_reading check.wait
+            match o with
+            | none => ok (core.result.Result.Err lease.BorrowError.Clock)
+            | some now =>
+              if now > resp.call.deadline
+              then ok (core.result.Result.Err lease.BorrowError.Deadline)
+              else
+                match resp.response_ttl with
+                | none =>
                   let b2 ←
                     profile.NativeProfile.impl.event_ok
                       profile.NativeProfile.Response check.wait
@@ -2088,49 +3867,104 @@ def layout.NativeWire.impl.screen
                         ok (core.result.Result.Ok
                           {
                             wire := self,
-                            frame := { frame with presence := pp }
+                            frame := { frame with presence := pp },
+                            expected_sender := check.sender,
+                            reply := (some resp.call.reply)
                           })
                     else
                       ok (core.result.Result.Err lease.BorrowError.Unprotected)
                   else ok (core.result.Result.Err lease.BorrowError.Operation)
-              else
-                let b2 ←
-                  profile.NativeProfile.impl.event_ok
-                    profile.NativeProfile.Response check.wait
-                if b2
-                then
-                  let (pp, b3) ←
-                    match frame.presence with
-                    | view.PayloadPresence.Present =>
-                      ok (view.PayloadPresence.Present, true)
-                    | view.PayloadPresence.Absent =>
-                      ok (view.PayloadPresence.Absent, false)
-                  if b3
+                | some ttl =>
+                  if ttl > 0#u64
                   then
-                    if frame.encoding_id != self.encoding_raw
+                    let aged ←
+                      match resp.response_created with
+                      | none => ok true
+                      | some created =>
+                        do
+                        let o1 ← lift (U64.checked_add created ttl)
+                        match o1 with
+                        | none => ok false
+                        | some expires_at => ok (expires_at < now)
+                    if aged
                     then
-                      ok (core.result.Result.Err lease.BorrowError.Unprotected)
+                      ok (core.result.Result.Err lease.BorrowError.ResponseAge)
                     else
-                      ok (core.result.Result.Ok
-                        { wire := self, frame := { frame with presence := pp }
-                        })
+                      let b2 ←
+                        profile.NativeProfile.impl.event_ok
+                          profile.NativeProfile.Response check.wait
+                      if b2
+                      then
+                        let (pp, b3) ←
+                          match frame.presence with
+                          | view.PayloadPresence.Present =>
+                            ok (view.PayloadPresence.Present, true)
+                          | view.PayloadPresence.Absent =>
+                            ok (view.PayloadPresence.Absent, false)
+                        if b3
+                        then
+                          if frame.encoding_id != self.encoding_raw
+                          then
+                            ok (core.result.Result.Err
+                              lease.BorrowError.Unprotected)
+                          else
+                            ok (core.result.Result.Ok
+                              {
+                                wire := self,
+                                frame := { frame with presence := pp },
+                                expected_sender := check.sender,
+                                reply := (some resp.call.reply)
+                              })
+                        else
+                          ok (core.result.Result.Err
+                            lease.BorrowError.Unprotected)
+                      else
+                        ok (core.result.Result.Err lease.BorrowError.Operation)
                   else
-                    ok (core.result.Result.Err lease.BorrowError.Unprotected)
-                else ok (core.result.Result.Err lease.BorrowError.Operation)
-      else ok (core.result.Result.Err lease.BorrowError.Membership)
-    else ok (core.result.Result.Err lease.BorrowError.Tie)
+                    let b2 ←
+                      profile.NativeProfile.impl.event_ok
+                        profile.NativeProfile.Response check.wait
+                    if b2
+                    then
+                      let (pp, b3) ←
+                        match frame.presence with
+                        | view.PayloadPresence.Present =>
+                          ok (view.PayloadPresence.Present, true)
+                        | view.PayloadPresence.Absent =>
+                          ok (view.PayloadPresence.Absent, false)
+                      if b3
+                      then
+                        if frame.encoding_id != self.encoding_raw
+                        then
+                          ok (core.result.Result.Err
+                            lease.BorrowError.Unprotected)
+                        else
+                          ok (core.result.Result.Ok
+                            {
+                              wire := self,
+                              frame := { frame with presence := pp },
+                              expected_sender := check.sender,
+                              reply := (some resp.call.reply)
+                            })
+                      else
+                        ok (core.result.Result.Err
+                          lease.BorrowError.Unprotected)
+                    else
+                      ok (core.result.Result.Err lease.BorrowError.Operation)
+          else ok (core.result.Result.Err lease.BorrowError.Membership)
+      else ok (core.result.Result.Err lease.BorrowError.Tie)
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::precopy]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 744:4-749:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 985:4-990:5
     Visibility: public -/
 def layout.NativeWire.impl.precopy
   (self : layout.NativeWire) (frame : view.ArrivalFrame) :
   Result (core.result.Result arrival.PendingArrival layout.NativeWireError)
   := do
-  layout.NativeWire.impl.precopy_inner self frame false
+  layout.NativeWire.impl.precopy_inner self frame false none none
 
 /-- [up_wire_native::layout::{up_wire_native::layout::NativeWire}::preflight]:
-    Source: 'crates/up-wire-native/src/layout.rs', lines 764:4-776:5
+    Source: 'crates/up-wire-native/src/layout.rs', lines 1006:4-1018:5
     Visibility: public -/
 def layout.NativeWire.impl.preflight
   (self : layout.NativeWire) (frame : view.ArrivalFrame)
@@ -2149,20 +3983,20 @@ def layout.NativeWire.impl.preflight
   | core.result.Result.Err why => ok (core.result.Result.Err why)
 
 /-- [up_wire_native::lease::STAGED_HEADER_LEN]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 16:0-16:40
+    Source: 'crates/up-wire-native/src/lease.rs', lines 23:0-23:40
     Visibility: public -/
 @[global_simps, irreducible]
 def lease.STAGED_HEADER_LEN : Std.Usize := 48#usize
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::ReturnStatus}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 20:15-20:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 27:15-27:20
     Visibility: public -/
 def lease.ReturnStatus.Insts.CoreCloneClone.clone
   (self : lease.ReturnStatus) : Result lease.ReturnStatus := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::ReturnStatus}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 20:15-20:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 27:15-27:20 -/
 @[reducible]
 def lease.ReturnStatus.Insts.CoreCloneClone : core.clone.Clone
   lease.ReturnStatus := {
@@ -2170,7 +4004,7 @@ def lease.ReturnStatus.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::ReturnStatus}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 20:9-20:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 27:9-27:13 -/
 @[reducible]
 def lease.ReturnStatus.Insts.CoreMarkerCopy : core.marker.Copy
   lease.ReturnStatus := {
@@ -2178,7 +4012,7 @@ def lease.ReturnStatus.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{impl core::cmp::PartialEq<up_wire_native::lease::ReturnStatus> for up_wire_native::lease::ReturnStatus}::eq]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 20:22-20:31
+    Source: 'crates/up-wire-native/src/lease.rs', lines 27:22-27:31
     Visibility: public -/
 def lease.ReturnStatus.Insts.CoreCmpPartialEqReturnStatus.eq
   (self : lease.ReturnStatus) (other : lease.ReturnStatus) : Result Bool := do
@@ -2187,7 +4021,7 @@ def lease.ReturnStatus.Insts.CoreCmpPartialEqReturnStatus.eq
   ok (self1 = other1)
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::cmp::PartialEq<up_wire_native::lease::ReturnStatus> for up_wire_native::lease::ReturnStatus}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 20:22-20:31 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 27:22-27:31 -/
 @[reducible]
 def lease.ReturnStatus.Insts.CoreCmpPartialEqReturnStatus : core.cmp.PartialEq
   lease.ReturnStatus lease.ReturnStatus := {
@@ -2195,14 +4029,14 @@ def lease.ReturnStatus.Insts.CoreCmpPartialEqReturnStatus : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::StructuralPartialEq for up_wire_native::lease::ReturnStatus}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 20:22-20:31 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 27:22-27:31 -/
 @[reducible]
 def lease.ReturnStatus.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq lease.ReturnStatus := {
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::cmp::Eq for up_wire_native::lease::ReturnStatus}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 20:33-20:35 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 27:33-27:35 -/
 @[reducible]
 impl_def lease.ReturnStatus.Insts.CoreCmpEq : core.cmp.Eq lease.ReturnStatus
   := {
@@ -2212,14 +4046,14 @@ impl_def lease.ReturnStatus.Insts.CoreCmpEq : core.cmp.Eq lease.ReturnStatus
 }
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::ReturnTiming}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 33:15-33:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 40:15-40:20
     Visibility: public -/
 def lease.ReturnTiming.Insts.CoreCloneClone.clone
   (self : lease.ReturnTiming) : Result lease.ReturnTiming := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::ReturnTiming}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 33:15-33:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 40:15-40:20 -/
 @[reducible]
 def lease.ReturnTiming.Insts.CoreCloneClone : core.clone.Clone
   lease.ReturnTiming := {
@@ -2227,7 +4061,7 @@ def lease.ReturnTiming.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::ReturnTiming}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 33:9-33:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 40:9-40:13 -/
 @[reducible]
 def lease.ReturnTiming.Insts.CoreMarkerCopy : core.marker.Copy
   lease.ReturnTiming := {
@@ -2235,7 +4069,7 @@ def lease.ReturnTiming.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ReturnStatus}::release]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 46:4-54:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 53:4-61:5
     Visibility: public -/
 def lease.ReturnStatus.impl.release
   (self : lease.ReturnStatus) (timing : lease.ReturnTiming) :
@@ -2253,14 +4087,14 @@ def lease.ReturnStatus.impl.release
   | lease.ReturnStatus.Returned => ok lease.ReturnStatus.Returned
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::DeadlineBound}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 59:15-59:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 66:15-66:20
     Visibility: public -/
 def lease.DeadlineBound.Insts.CoreCloneClone.clone
   (self : lease.DeadlineBound) : Result lease.DeadlineBound := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::DeadlineBound}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 59:15-59:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 66:15-66:20 -/
 @[reducible]
 def lease.DeadlineBound.Insts.CoreCloneClone : core.clone.Clone
   lease.DeadlineBound := {
@@ -2268,7 +4102,7 @@ def lease.DeadlineBound.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::DeadlineBound}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 59:9-59:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 66:9-66:13 -/
 @[reducible]
 def lease.DeadlineBound.Insts.CoreMarkerCopy : core.marker.Copy
   lease.DeadlineBound := {
@@ -2276,14 +4110,14 @@ def lease.DeadlineBound.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::WaitPolicy}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 82:15-82:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 89:15-89:20
     Visibility: public -/
 def lease.WaitPolicy.Insts.CoreCloneClone.clone
   (self : lease.WaitPolicy) : Result lease.WaitPolicy := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::WaitPolicy}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 82:15-82:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 89:15-89:20 -/
 @[reducible]
 def lease.WaitPolicy.Insts.CoreCloneClone : core.clone.Clone lease.WaitPolicy
   := {
@@ -2291,7 +4125,7 @@ def lease.WaitPolicy.Insts.CoreCloneClone : core.clone.Clone lease.WaitPolicy
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::WaitPolicy}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 82:9-82:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 89:9-89:13 -/
 @[reducible]
 def lease.WaitPolicy.Insts.CoreMarkerCopy : core.marker.Copy lease.WaitPolicy
   := {
@@ -2299,14 +4133,14 @@ def lease.WaitPolicy.Insts.CoreMarkerCopy : core.marker.Copy lease.WaitPolicy
 }
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::WaitSignal}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 98:15-98:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 105:15-105:20
     Visibility: public -/
 def lease.WaitSignal.Insts.CoreCloneClone.clone
   (self : lease.WaitSignal) : Result lease.WaitSignal := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::WaitSignal}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 98:15-98:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 105:15-105:20 -/
 @[reducible]
 def lease.WaitSignal.Insts.CoreCloneClone : core.clone.Clone lease.WaitSignal
   := {
@@ -2314,7 +4148,7 @@ def lease.WaitSignal.Insts.CoreCloneClone : core.clone.Clone lease.WaitSignal
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::WaitSignal}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 98:9-98:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 105:9-105:13 -/
 @[reducible]
 def lease.WaitSignal.Insts.CoreMarkerCopy : core.marker.Copy lease.WaitSignal
   := {
@@ -2322,14 +4156,14 @@ def lease.WaitSignal.Insts.CoreMarkerCopy : core.marker.Copy lease.WaitSignal
 }
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::WaitProgress}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 117:15-117:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 124:15-124:20
     Visibility: public -/
 def lease.WaitProgress.Insts.CoreCloneClone.clone
   (self : lease.WaitProgress) : Result lease.WaitProgress := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::WaitProgress}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 117:15-117:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 124:15-124:20 -/
 @[reducible]
 def lease.WaitProgress.Insts.CoreCloneClone : core.clone.Clone
   lease.WaitProgress := {
@@ -2337,7 +4171,7 @@ def lease.WaitProgress.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::WaitProgress}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 117:9-117:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 124:9-124:13 -/
 @[reducible]
 def lease.WaitProgress.Insts.CoreMarkerCopy : core.marker.Copy
   lease.WaitProgress := {
@@ -2345,7 +4179,7 @@ def lease.WaitProgress.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{impl core::cmp::PartialEq<up_wire_native::lease::WaitProgress> for up_wire_native::lease::WaitProgress}::eq]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 117:22-117:31
+    Source: 'crates/up-wire-native/src/lease.rs', lines 124:22-124:31
     Visibility: public -/
 def lease.WaitProgress.Insts.CoreCmpPartialEqWaitProgress.eq
   (self : lease.WaitProgress) (other : lease.WaitProgress) : Result Bool := do
@@ -2354,7 +4188,7 @@ def lease.WaitProgress.Insts.CoreCmpPartialEqWaitProgress.eq
   ok (self1 = other1)
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::cmp::PartialEq<up_wire_native::lease::WaitProgress> for up_wire_native::lease::WaitProgress}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 117:22-117:31 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 124:22-124:31 -/
 @[reducible]
 def lease.WaitProgress.Insts.CoreCmpPartialEqWaitProgress : core.cmp.PartialEq
   lease.WaitProgress lease.WaitProgress := {
@@ -2362,14 +4196,14 @@ def lease.WaitProgress.Insts.CoreCmpPartialEqWaitProgress : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::StructuralPartialEq for up_wire_native::lease::WaitProgress}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 117:22-117:31 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 124:22-124:31 -/
 @[reducible]
 def lease.WaitProgress.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq lease.WaitProgress := {
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::cmp::Eq for up_wire_native::lease::WaitProgress}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 117:33-117:35 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 124:33-124:35 -/
 @[reducible]
 impl_def lease.WaitProgress.Insts.CoreCmpEq : core.cmp.Eq lease.WaitProgress
   := {
@@ -2379,7 +4213,7 @@ impl_def lease.WaitProgress.Insts.CoreCmpEq : core.cmp.Eq lease.WaitProgress
 }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::WaitProgress}::settle]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 185:4-190:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 192:4-197:5
     Visibility: public -/
 def lease.WaitProgress.impl.settle
   (self : lease.WaitProgress) (wait : lease.WaitPolicy)
@@ -2395,7 +4229,7 @@ def lease.WaitProgress.impl.settle
   | lease.WaitProgress.ReportedLoss => ok lease.WaitProgress.ReportedLoss
 
 /-- [up_wire_native::lease::{up_wire_native::lease::WaitProgress}::settle_nested]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 195:4-204:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 202:4-211:5
     Visibility: public -/
 def lease.WaitProgress.impl.settle_nested
   (self : lease.WaitProgress) (wait : lease.WaitPolicy)
@@ -2413,7 +4247,7 @@ def lease.WaitProgress.impl.settle_nested
   lease.WaitProgress.impl.settle self wait signal
 
 /-- [up_wire_native::lease::{up_wire_native::lease::WaitProgress}::is_failed]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 209:4-211:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 216:4-218:5
     Visibility: public -/
 def lease.WaitProgress.impl.is_failed
   (self : lease.WaitProgress) : Result Bool := do
@@ -2426,14 +4260,14 @@ def lease.WaitProgress.impl.is_failed
   | lease.WaitProgress.ReportedLoss => ok true
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::StorageKey}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 217:15-217:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 224:15-224:20
     Visibility: public -/
 def lease.StorageKey.Insts.CoreCloneClone.clone
   (self : lease.StorageKey) : Result lease.StorageKey := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::StorageKey}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 217:15-217:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 224:15-224:20 -/
 @[reducible]
 def lease.StorageKey.Insts.CoreCloneClone : core.clone.Clone lease.StorageKey
   := {
@@ -2441,7 +4275,7 @@ def lease.StorageKey.Insts.CoreCloneClone : core.clone.Clone lease.StorageKey
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::StorageKey}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 217:9-217:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 224:9-224:13 -/
 @[reducible]
 def lease.StorageKey.Insts.CoreMarkerCopy : core.marker.Copy lease.StorageKey
   := {
@@ -2449,7 +4283,7 @@ def lease.StorageKey.Insts.CoreMarkerCopy : core.marker.Copy lease.StorageKey
 }
 
 /-- [up_wire_native::lease::{impl core::cmp::PartialEq<up_wire_native::lease::StorageKey> for up_wire_native::lease::StorageKey}::eq]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 217:22-217:31
+    Source: 'crates/up-wire-native/src/lease.rs', lines 224:22-224:31
     Visibility: public -/
 def lease.StorageKey.Insts.CoreCmpPartialEqStorageKey.eq
   (self : lease.StorageKey) (other : lease.StorageKey) : Result Bool := do
@@ -2461,7 +4295,7 @@ def lease.StorageKey.Insts.CoreCmpPartialEqStorageKey.eq
   else ok false
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::cmp::PartialEq<up_wire_native::lease::StorageKey> for up_wire_native::lease::StorageKey}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 217:22-217:31 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 224:22-224:31 -/
 @[reducible]
 def lease.StorageKey.Insts.CoreCmpPartialEqStorageKey : core.cmp.PartialEq
   lease.StorageKey lease.StorageKey := {
@@ -2469,21 +4303,21 @@ def lease.StorageKey.Insts.CoreCmpPartialEqStorageKey : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::StructuralPartialEq for up_wire_native::lease::StorageKey}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 217:22-217:31 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 224:22-224:31 -/
 @[reducible]
 def lease.StorageKey.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq lease.StorageKey := {
 }
 
 /-- [up_wire_native::lease::{impl core::cmp::Eq for up_wire_native::lease::StorageKey}::assert_fields_are_eq]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 217:33-217:35
+    Source: 'crates/up-wire-native/src/lease.rs', lines 224:33-224:35
     Visibility: public -/
 def lease.StorageKey.Insts.CoreCmpEq.assert_fields_are_eq
   (self : lease.StorageKey) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::cmp::Eq for up_wire_native::lease::StorageKey}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 217:33-217:35 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 224:33-224:35 -/
 @[reducible]
 def lease.StorageKey.Insts.CoreCmpEq : core.cmp.Eq lease.StorageKey := {
   partialEqInst := lease.StorageKey.Insts.CoreCmpPartialEqStorageKey
@@ -2491,34 +4325,34 @@ def lease.StorageKey.Insts.CoreCmpEq : core.cmp.Eq lease.StorageKey := {
 }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StorageKey}::base]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 238:4-240:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 245:4-247:5
     Visibility: public -/
 def lease.StorageKey.impl.base (self : lease.StorageKey) : Result Std.U64 := do
   ok self.source_base
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StorageKey}::generation]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 244:4-246:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 251:4-253:5
     Visibility: public -/
 def lease.StorageKey.impl.generation
   (self : lease.StorageKey) : Result Std.U64 := do
   ok self.storage_generation
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StorageKey}::backing]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 250:4-252:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 257:4-259:5
     Visibility: public -/
 def lease.StorageKey.impl.backing
   (self : lease.StorageKey) : Result Std.U64 := do
   ok self.backing_address
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::BorrowError}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 258:15-258:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 265:15-265:20
     Visibility: public -/
 def lease.BorrowError.Insts.CoreCloneClone.clone
   (self : lease.BorrowError) : Result lease.BorrowError := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::BorrowError}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 258:15-258:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 265:15-265:20 -/
 @[reducible]
 def lease.BorrowError.Insts.CoreCloneClone : core.clone.Clone lease.BorrowError
   := {
@@ -2526,42 +4360,110 @@ def lease.BorrowError.Insts.CoreCloneClone : core.clone.Clone lease.BorrowError
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::BorrowError}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 258:9-258:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 265:9-265:13 -/
 @[reducible]
 def lease.BorrowError.Insts.CoreMarkerCopy : core.marker.Copy lease.BorrowError
   := {
   cloneInst := lease.BorrowError.Insts.CoreCloneClone
 }
 
-/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::issue_plain]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 349:4-362:5
+/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::key]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 644:4-646:5
     Visibility: public -/
-def lease.NativeLease.impl.issue_plain
-  (admitted : arrival.AdmittedArrival) :
-  Result (core.result.Result lease.NativeLease lease.BorrowError)
+def lease.NativeLease.impl.key
+  (self : lease.NativeLease) : Result lease.StorageKey := do
+  ok self.lease_key
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::key]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 377:4-379:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.key
+  (self : lease.ProtectedLease) : Result lease.StorageKey := do
+  lease.NativeLease.impl.key self.lease
+
+/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::owner]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 650:4-652:5
+    Visibility: public -/
+def lease.NativeLease.impl.owner
+  (self : lease.NativeLease) : Result lease.ReturnStatus := do
+  ok self.holder
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::owner]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 383:4-385:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.owner
+  (self : lease.ProtectedLease) : Result lease.ReturnStatus := do
+  lease.NativeLease.impl.owner self.lease
+
+/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::layout]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 656:4-658:5
+    Visibility: public -/
+def lease.NativeLease.impl.layout
+  (self : lease.NativeLease) : Result layout.NativeLayout := do
+  ok self.agreed_layout
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::layout]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 389:4-391:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.layout
+  (self : lease.ProtectedLease) : Result layout.NativeLayout := do
+  lease.NativeLease.impl.layout self.lease
+
+/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::header_len]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 662:4-664:5
+    Visibility: public -/
+def lease.NativeLease.impl.header_len
+  (self : lease.NativeLease) : Result Std.U32 := do
+  ok self.header_bytes
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::header_len]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 395:4-397:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.header_len
+  (self : lease.ProtectedLease) : Result Std.U32 := do
+  lease.NativeLease.impl.header_len self.lease
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::verified]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 401:4-403:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.verified
+  (self : lease.ProtectedLease) :
+  Result up_wire_e2e.profile1.VerifiedSpans
   := do
-  if admitted.screened
-  then
-    let b ←
-      match admitted.route_profile with
-      | profile.NativeProfile.Plain => ok true
-      | profile.NativeProfile.Topic => ok false
-      | profile.NativeProfile.Request => ok false
-      | profile.NativeProfile.Response => ok false
-    if b
-    then
-      ok (core.result.Result.Ok
-        {
-          lease_key := admitted.lease_key,
-          holder := lease.ReturnStatus.Held,
-          agreed_layout := admitted.agreed_layout,
-          header_bytes := 0#u32
-        })
-    else ok (core.result.Result.Err lease.BorrowError.ProtectedProfile)
-  else ok (core.result.Result.Err lease.BorrowError.Unscreened)
+  ok self.verified
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::data_id]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 406:4-408:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.data_id
+  (self : lease.ProtectedLease) : Result up_wire_e2e.data_id.DataId := do
+  up_wire_e2e.profile1.VerifiedSpans.impl.data_id self.verified
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::stamp]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 411:4-413:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.stamp
+  (self : lease.ProtectedLease) : Result up_wire_e2e.stamp.SequenceStamp := do
+  up_wire_e2e.profile1.VerifiedSpans.impl.stamp self.verified
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::span_count]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 417:4-419:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.span_count
+  (self : lease.ProtectedLease) : Result Std.Usize := do
+  up_wire_e2e.profile1.VerifiedSpans.impl.span_count self.verified
+
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::span]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 426:4-428:5
+    Visibility: public -/
+def lease.ProtectedLease.impl.span
+  (self : lease.ProtectedLease) (index : Std.Usize) :
+  Result (Option (Slice Std.U8))
+  := do
+  up_wire_e2e.profile1.VerifiedSpans.impl.span self.verified index
 
 /-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::release]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 367:4-374:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 633:4-640:5
     Visibility: public -/
 def lease.NativeLease.impl.release
   (self : lease.NativeLease) (timing : lease.ReturnTiming) :
@@ -2570,43 +4472,218 @@ def lease.NativeLease.impl.release
   let rs ← lease.ReturnStatus.impl.release self.holder timing
   ok { self with holder := rs }
 
-/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::key]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 378:4-380:5
+/-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::release]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 434:4-436:5
     Visibility: public -/
-def lease.NativeLease.impl.key
-  (self : lease.NativeLease) : Result lease.StorageKey := do
-  ok self.lease_key
+def lease.ProtectedLease.impl.release
+  (self : lease.ProtectedLease) (timing : lease.ReturnTiming) :
+  Result lease.NativeLease
+  := do
+  lease.NativeLease.impl.release self.lease timing
 
-/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::owner]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 384:4-386:5
+/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::issue_plain]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 505:4-520:5
     Visibility: public -/
-def lease.NativeLease.impl.owner
-  (self : lease.NativeLease) : Result lease.ReturnStatus := do
-  ok self.holder
+def lease.NativeLease.impl.issue_plain
+  (admitted : arrival.AdmittedArrival) :
+  Result (core.result.Result lease.NativeLease lease.BorrowError)
+  := do
+  if admitted.screened
+  then
+    let np ← layout.NativeWire.impl.profile admitted.wire
+    let b ←
+      match np with
+      | profile.NativeProfile.Plain => ok true
+      | profile.NativeProfile.Topic => ok false
+      | profile.NativeProfile.Request => ok false
+      | profile.NativeProfile.Response => ok false
+    if b
+    then
+      let nl ← layout.NativeWire.impl.layout admitted.wire
+      ok (core.result.Result.Ok
+        {
+          lease_key := admitted.lease_key,
+          holder := lease.ReturnStatus.Held,
+          agreed_layout := nl,
+          header_bytes := 0#u32
+        })
+    else ok (core.result.Result.Err lease.BorrowError.ProtectedProfile)
+  else ok (core.result.Result.Err lease.BorrowError.Unscreened)
 
-/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::layout]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 390:4-392:5
+/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::issue_protected]:
+    Source: 'crates/up-wire-native/src/lease.rs', lines 547:4-628:5
     Visibility: public -/
-def lease.NativeLease.impl.layout
-  (self : lease.NativeLease) : Result layout.NativeLayout := do
-  ok self.agreed_layout
-
-/-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::header_len]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 396:4-398:5
-    Visibility: public -/
-def lease.NativeLease.impl.header_len
-  (self : lease.NativeLease) : Result Std.U32 := do
-  ok self.header_bytes
+def lease.NativeLease.impl.issue_protected
+  (admitted : arrival.AdmittedArrival) :
+  Result (core.result.Result lease.ProtectedLease lease.BorrowError)
+  := do
+  if admitted.screened
+  then
+    let np ← layout.NativeWire.impl.profile admitted.wire
+    match np with
+    | profile.NativeProfile.Plain =>
+      ok (core.result.Result.Err lease.BorrowError.PlainProfile)
+    | profile.NativeProfile.Topic =>
+      match admitted.expected_sender with
+      | none => ok (core.result.Result.Err lease.BorrowError.Membership)
+      | some sender =>
+        let spans ← layout.NativeWire.impl.covered_spans admitted.wire
+        let s ← layout.NativeWire.impl.declared_senders admitted.wire
+        let r ←
+          up_wire_e2e.profile1.E2eProfile1.impl.verify_spans
+            up_wire_e2e.profile1.FrameKind.Topic sender s admitted.image spans
+        match r with
+        | core.result.Result.Ok vs =>
+          let nl ← layout.NativeWire.impl.layout admitted.wire
+          let i ← profile.NativeProfile.impl.header_len np
+          ok (core.result.Result.Ok
+            {
+              lease :=
+                {
+                  lease_key := admitted.lease_key,
+                  holder := lease.ReturnStatus.Held,
+                  agreed_layout := nl,
+                  header_bytes := i
+                },
+              verified := vs
+            })
+        | core.result.Result.Err err =>
+          ok (core.result.Result.Err (lease.BorrowError.Wire err))
+    | profile.NativeProfile.Request =>
+      match admitted.expected_sender with
+      | none => ok (core.result.Result.Err lease.BorrowError.Membership)
+      | some sender =>
+        let spans ← layout.NativeWire.impl.covered_spans admitted.wire
+        let s ← layout.NativeWire.impl.declared_senders admitted.wire
+        let r ←
+          up_wire_e2e.profile1.E2eProfile1.impl.verify_spans
+            up_wire_e2e.profile1.FrameKind.Request sender s admitted.image
+            spans
+        match r with
+        | core.result.Result.Ok vs =>
+          let nl ← layout.NativeWire.impl.layout admitted.wire
+          let i ← profile.NativeProfile.impl.header_len np
+          ok (core.result.Result.Ok
+            {
+              lease :=
+                {
+                  lease_key := admitted.lease_key,
+                  holder := lease.ReturnStatus.Held,
+                  agreed_layout := nl,
+                  header_bytes := i
+                },
+              verified := vs
+            })
+        | core.result.Result.Err err =>
+          ok (core.result.Result.Err (lease.BorrowError.Wire err))
+    | profile.NativeProfile.Response =>
+      match admitted.expected_sender with
+      | none => ok (core.result.Result.Err lease.BorrowError.Membership)
+      | some sender =>
+        let is_value_branch ←
+          match admitted.branch with
+          | profile.AccessBranch.Value => ok true
+          | profile.AccessBranch.HeaderOnly => ok false
+        let i := Slice.len admitted.image
+        let i1 ← layout.usize_to_u64 i
+        let i2 ← layout.u32_to_u64 profile.METHOD_HEADER_LEN
+        if i1 < i2
+        then
+          ok (core.result.Result.Err (lease.BorrowError.Wire
+            up_wire_e2e.profile1.E2eError.Corrupt))
+        else
+          let o ← profile.read_field admitted.image 29#usize 1#usize
+          match o with
+          | none =>
+            ok (core.result.Result.Err (lease.BorrowError.Wire
+              up_wire_e2e.profile1.E2eError.Corrupt))
+          | some val =>
+            if is_value_branch != (val = 0#u128)
+            then
+              ok (core.result.Result.Err (lease.BorrowError.Wire
+                up_wire_e2e.profile1.E2eError.Corrupt))
+            else
+              let spans ←
+                if is_value_branch
+                then layout.NativeWire.impl.covered_spans admitted.wire
+                else
+                  ok (Array.to_slice
+                    (Std.Array.empty up_wire_e2e.profile1.CoveredSpan))
+              let s ← layout.NativeWire.impl.declared_senders admitted.wire
+              let r ←
+                up_wire_e2e.profile1.E2eProfile1.impl.verify_spans
+                  up_wire_e2e.profile1.FrameKind.Response sender s
+                  admitted.image spans
+              match r with
+              | core.result.Result.Ok vs =>
+                match admitted.reply with
+                | none => ok (core.result.Result.Err lease.BorrowError.Tie)
+                | some reply =>
+                  let r1 ←
+                    up_wire_e2e.profile1.VerifiedSpans.impl.check_echo vs reply
+                  match r1 with
+                  | core.result.Result.Ok _ =>
+                    if is_value_branch
+                    then
+                      let nl ← layout.NativeWire.impl.layout admitted.wire
+                      let i3 ← profile.NativeProfile.impl.header_len np
+                      ok (core.result.Result.Ok
+                        {
+                          lease :=
+                            {
+                              lease_key := admitted.lease_key,
+                              holder := lease.ReturnStatus.Held,
+                              agreed_layout := nl,
+                              header_bytes := i3
+                            },
+                          verified := vs
+                        })
+                    else
+                      let o1 ←
+                        up_wire_e2e.profile1.VerifiedSpans.impl.reply_outcome
+                          vs
+                      match o1 with
+                      | none =>
+                        ok (core.result.Result.Err (lease.BorrowError.Wire
+                          up_wire_e2e.profile1.E2eError.Corrupt))
+                      | some outcome =>
+                        ok (core.result.Result.Err
+                          (lease.BorrowError.NonValueResponse outcome))
+                  | core.result.Result.Err echo_err =>
+                    match echo_err with
+                    | up_wire_e2e.response.EchoError.NotAResponse =>
+                      ok (core.result.Result.Err (lease.BorrowError.Wire
+                        up_wire_e2e.profile1.E2eError.Corrupt))
+                    | up_wire_e2e.response.EchoError.ClientMismatch =>
+                      ok (core.result.Result.Err
+                        lease.BorrowError.Misaddressed)
+                    | up_wire_e2e.response.EchoError.StampMismatch =>
+                      let ss ←
+                        up_wire_e2e.profile1.VerifiedSpans.impl.stamp vs
+                      let i3 ←
+                        up_wire_e2e.stamp.Incarnation.impl.get ss.incarnation
+                      let i4 ←
+                        up_wire_e2e.stamp.Incarnation.impl.get
+                          reply.sent_stamp.incarnation
+                      if i3 != i4
+                      then ok (core.result.Result.Err lease.BorrowError.Stale)
+                      else
+                        ok (core.result.Result.Err lease.BorrowError.WrongCall)
+                    | up_wire_e2e.response.EchoError.StatusMismatch =>
+                      ok (core.result.Result.Err lease.BorrowError.OuterStatus)
+              | core.result.Result.Err err =>
+                ok (core.result.Result.Err (lease.BorrowError.Wire err))
+  else ok (core.result.Result.Err lease.BorrowError.Unscreened)
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitPath}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 403:15-403:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 669:15-669:20
     Visibility: public -/
 def lease.TransmitPath.Insts.CoreCloneClone.clone
   (self : lease.TransmitPath) : Result lease.TransmitPath := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitPath}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 403:15-403:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 669:15-669:20 -/
 @[reducible]
 def lease.TransmitPath.Insts.CoreCloneClone : core.clone.Clone
   lease.TransmitPath := {
@@ -2614,7 +4691,7 @@ def lease.TransmitPath.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::TransmitPath}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 403:9-403:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 669:9-669:13 -/
 @[reducible]
 def lease.TransmitPath.Insts.CoreMarkerCopy : core.marker.Copy
   lease.TransmitPath := {
@@ -2622,7 +4699,7 @@ def lease.TransmitPath.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitPath}::forwards_cleanly]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 422:4-427:5 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 688:4-693:5 -/
 def lease.TransmitPath.impl.forwards_cleanly
   (address : Std.U64) (alignment : Std.U64)
   (mechanism : copy_plan.CopyMechanism) :
@@ -2643,7 +4720,7 @@ def lease.TransmitPath.impl.forwards_cleanly
   else ok false
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitPath}::forwarding_ok]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 432:4-444:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 698:4-710:5
     Visibility: public -/
 def lease.TransmitPath.impl.forwarding_ok
   (self : lease.TransmitPath) (agreed : layout.NativeLayout)
@@ -2667,14 +4744,14 @@ def lease.TransmitPath.impl.forwarding_ok
     else ok false
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitError}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 449:15-449:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 715:15-715:20
     Visibility: public -/
 def lease.TransmitError.Insts.CoreCloneClone.clone
   (self : lease.TransmitError) : Result lease.TransmitError := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitError}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 449:15-449:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 715:15-715:20 -/
 @[reducible]
 def lease.TransmitError.Insts.CoreCloneClone : core.clone.Clone
   lease.TransmitError := {
@@ -2682,7 +4759,7 @@ def lease.TransmitError.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::TransmitError}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 449:9-449:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 715:9-715:13 -/
 @[reducible]
 def lease.TransmitError.Insts.CoreMarkerCopy : core.marker.Copy
   lease.TransmitError := {
@@ -2690,14 +4767,14 @@ def lease.TransmitError.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitState}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 487:15-487:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 753:15-753:20
     Visibility: public -/
 def lease.TransmitState.Insts.CoreCloneClone.clone
   (self : lease.TransmitState) : Result lease.TransmitState := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitState}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 487:15-487:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 753:15-753:20 -/
 @[reducible]
 def lease.TransmitState.Insts.CoreCloneClone : core.clone.Clone
   lease.TransmitState := {
@@ -2705,7 +4782,7 @@ def lease.TransmitState.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::TransmitState}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 487:9-487:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 753:9-753:13 -/
 @[reducible]
 def lease.TransmitState.Insts.CoreMarkerCopy : core.marker.Copy
   lease.TransmitState := {
@@ -2713,7 +4790,7 @@ def lease.TransmitState.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitState}::grant]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 524:4-539:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 790:4-805:5
     Visibility: public -/
 def lease.TransmitState.impl.grant
   (self : lease.TransmitState) (wire : layout.NativeWire)
@@ -2853,7 +4930,7 @@ def profile.response_method_ok (frame : Slice Std.U8) : Result Bool := do
               else ok false
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitState}::write_once]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 549:4-588:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 815:4-854:5
     Visibility: public -/
 def lease.TransmitState.impl.write_once
   (self : lease.TransmitState) (wire : layout.NativeWire)
@@ -2925,7 +5002,7 @@ def lease.TransmitState.impl.write_once
     ok (core.result.Result.Err lease.TransmitError.WrongPhase)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitState}::transmit]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 597:4-616:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 863:4-882:5
     Visibility: public -/
 def lease.TransmitState.impl.transmit
   (self : lease.TransmitState) :
@@ -2954,7 +5031,7 @@ def lease.TransmitState.impl.transmit
     ok (core.result.Result.Err lease.TransmitError.WrongPhase)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitState}::abandon]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 623:4-630:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 889:4-896:5
     Visibility: public -/
 def lease.TransmitState.impl.abandon
   (self : lease.TransmitState) :
@@ -2973,7 +5050,7 @@ def lease.TransmitState.impl.abandon
     ok (core.result.Result.Err lease.TransmitError.WrongPhase)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StagingBuffer}::stage]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 655:4-662:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 921:4-928:5
     Visibility: public -/
 def lease.StagingBuffer.impl.stage
   (source : Slice Std.U8) : Result (Option lease.StagingBuffer) := do
@@ -2988,14 +5065,14 @@ def lease.StagingBuffer.impl.stage
     ok (some { header_image := header_image1 })
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StagingBuffer}::image]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 666:4-668:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 932:4-934:5
     Visibility: public -/
 def lease.StagingBuffer.impl.image
   (self : lease.StagingBuffer) : Result (Slice Std.U8) := do
   ok (Array.to_slice self.header_image)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StagingBuffer}::select_branch]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 672:4-678:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 938:4-944:5
     Visibility: public -/
 def lease.StagingBuffer.impl.select_branch
   (self : lease.StagingBuffer) : Result profile.AccessBranch := do
@@ -3246,14 +5323,14 @@ def profile.NativeProfile.impl.select
     profile.NativeProfile.impl.select_response extent frame
 
 /-- [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::SharingMode}::clone]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 12:15-12:20
+    Source: 'crates/up-wire-native/src/view.rs', lines 13:15-13:20
     Visibility: public -/
 def view.SharingMode.Insts.CoreCloneClone.clone
   (self : view.SharingMode) : Result view.SharingMode := do
   ok self
 
 /-- Trait implementation: [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::SharingMode}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 12:15-12:20 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 13:15-13:20 -/
 @[reducible]
 def view.SharingMode.Insts.CoreCloneClone : core.clone.Clone view.SharingMode
   := {
@@ -3261,7 +5338,7 @@ def view.SharingMode.Insts.CoreCloneClone : core.clone.Clone view.SharingMode
 }
 
 /-- Trait implementation: [up_wire_native::view::{impl core::marker::Copy for up_wire_native::view::SharingMode}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 12:9-12:13 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 13:9-13:13 -/
 @[reducible]
 def view.SharingMode.Insts.CoreMarkerCopy : core.marker.Copy view.SharingMode
   := {
@@ -3269,14 +5346,14 @@ def view.SharingMode.Insts.CoreMarkerCopy : core.marker.Copy view.SharingMode
 }
 
 /-- [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::PeerCompatibility}::clone]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 23:15-23:20
+    Source: 'crates/up-wire-native/src/view.rs', lines 24:15-24:20
     Visibility: public -/
 def view.PeerCompatibility.Insts.CoreCloneClone.clone
   (self : view.PeerCompatibility) : Result view.PeerCompatibility := do
   ok self
 
 /-- Trait implementation: [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::PeerCompatibility}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 23:15-23:20 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 24:15-24:20 -/
 @[reducible]
 def view.PeerCompatibility.Insts.CoreCloneClone : core.clone.Clone
   view.PeerCompatibility := {
@@ -3284,7 +5361,7 @@ def view.PeerCompatibility.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::view::{impl core::marker::Copy for up_wire_native::view::PeerCompatibility}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 23:9-23:13 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 24:9-24:13 -/
 @[reducible]
 def view.PeerCompatibility.Insts.CoreMarkerCopy : core.marker.Copy
   view.PeerCompatibility := {
@@ -3292,14 +5369,14 @@ def view.PeerCompatibility.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::WriterExclusion}::clone]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 55:15-55:20
+    Source: 'crates/up-wire-native/src/view.rs', lines 56:15-56:20
     Visibility: public -/
 def view.WriterExclusion.Insts.CoreCloneClone.clone
   (self : view.WriterExclusion) : Result view.WriterExclusion := do
   ok self
 
 /-- Trait implementation: [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::WriterExclusion}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 55:15-55:20 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 56:15-56:20 -/
 @[reducible]
 def view.WriterExclusion.Insts.CoreCloneClone : core.clone.Clone
   view.WriterExclusion := {
@@ -3307,7 +5384,7 @@ def view.WriterExclusion.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::view::{impl core::marker::Copy for up_wire_native::view::WriterExclusion}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 55:9-55:13 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 56:9-56:13 -/
 @[reducible]
 def view.WriterExclusion.Insts.CoreMarkerCopy : core.marker.Copy
   view.WriterExclusion := {
@@ -3315,14 +5392,14 @@ def view.WriterExclusion.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::PayloadPresence}::clone]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 67:15-67:20
+    Source: 'crates/up-wire-native/src/view.rs', lines 68:15-68:20
     Visibility: public -/
 def view.PayloadPresence.Insts.CoreCloneClone.clone
   (self : view.PayloadPresence) : Result view.PayloadPresence := do
   ok self
 
 /-- Trait implementation: [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::PayloadPresence}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 67:15-67:20 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 68:15-68:20 -/
 @[reducible]
 def view.PayloadPresence.Insts.CoreCloneClone : core.clone.Clone
   view.PayloadPresence := {
@@ -3330,7 +5407,7 @@ def view.PayloadPresence.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::view::{impl core::marker::Copy for up_wire_native::view::PayloadPresence}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 67:9-67:13 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 68:9-68:13 -/
 @[reducible]
 def view.PayloadPresence.Insts.CoreMarkerCopy : core.marker.Copy
   view.PayloadPresence := {
@@ -3338,14 +5415,14 @@ def view.PayloadPresence.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::WriterEvidence}::clone]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 78:15-78:20
+    Source: 'crates/up-wire-native/src/view.rs', lines 79:15-79:20
     Visibility: public -/
 def view.WriterEvidence.Insts.CoreCloneClone.clone
   (self : view.WriterEvidence) : Result view.WriterEvidence := do
   ok self
 
 /-- Trait implementation: [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::WriterEvidence}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 78:15-78:20 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 79:15-79:20 -/
 @[reducible]
 def view.WriterEvidence.Insts.CoreCloneClone : core.clone.Clone
   view.WriterEvidence := {
@@ -3353,22 +5430,123 @@ def view.WriterEvidence.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::view::{impl core::marker::Copy for up_wire_native::view::WriterEvidence}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 78:9-78:13 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 79:9-79:13 -/
 @[reducible]
 def view.WriterEvidence.Insts.CoreMarkerCopy : core.marker.Copy
   view.WriterEvidence := {
   cloneInst := view.WriterEvidence.Insts.CoreCloneClone
 }
 
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::from_lease_evidence]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 124:4-149:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.from_lease_evidence
+  (evidence : up_core.frame.LeaseEvidence) (payload_len : Std.U64)
+  (presence : view.PayloadPresence) (encoding_id : Std.U16)
+  (writer : Option view.WriterEvidence) :
+  Result (core.result.Result view.ArrivalFrame layout.NativeWireError)
+  := do
+  if evidence.payload_base = 0#usize
+  then ok (core.result.Result.Err layout.NativeWireError.Storage)
+  else
+    let b ← up_core.frame.LeaseEvidence.impl.is_valid evidence
+    if b
+    then
+      let exclusion ←
+        match evidence.access_class with
+        | up_core.frame.LoanAccessClass.Held =>
+          ok view.WriterExclusion.Exclusive
+        | up_core.frame.LoanAccessClass.SourceAccess =>
+          ok view.WriterExclusion.Shared
+      let i ← layout.usize_to_u64 evidence.payload_base
+      let i1 ← layout.u32_to_u64 evidence.extent
+      let i2 ← layout.u32_to_u64 evidence.initialized_len
+      ok (core.result.Result.Ok
+        {
+          base := i,
+          capacity := i1,
+          initialized := i2,
+          generation := evidence.generation,
+          payload_len,
+          presence,
+          exclusion,
+          encoding_id,
+          writer
+        })
+    else ok (core.result.Result.Err layout.NativeWireError.Storage)
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::base]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 153:4-155:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.base
+  (self : view.ArrivalFrame) : Result Std.U64 := do
+  ok self.base
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::capacity]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 159:4-161:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.capacity
+  (self : view.ArrivalFrame) : Result Std.U64 := do
+  ok self.capacity
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::initialized]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 165:4-167:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.initialized
+  (self : view.ArrivalFrame) : Result Std.U64 := do
+  ok self.initialized
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::generation]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 171:4-173:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.generation
+  (self : view.ArrivalFrame) : Result Std.U64 := do
+  ok self.generation
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::payload_len]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 177:4-179:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.payload_len
+  (self : view.ArrivalFrame) : Result Std.U64 := do
+  ok self.payload_len
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::presence]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 183:4-185:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.presence
+  (self : view.ArrivalFrame) : Result view.PayloadPresence := do
+  ok self.presence
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::exclusion]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 189:4-191:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.exclusion
+  (self : view.ArrivalFrame) : Result view.WriterExclusion := do
+  ok self.exclusion
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::encoding_id]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 195:4-197:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.encoding_id
+  (self : view.ArrivalFrame) : Result Std.U16 := do
+  ok self.encoding_id
+
+/-- [up_wire_native::view::{up_wire_native::view::ArrivalFrame}::writer]:
+    Source: 'crates/up-wire-native/src/view.rs', lines 201:4-203:5
+    Visibility: public -/
+def view.ArrivalFrame.impl.writer
+  (self : view.ArrivalFrame) : Result (Option view.WriterEvidence) := do
+  ok self.writer
+
 /-- [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::DirectAccessCheck}::clone]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 133:15-133:20
+    Source: 'crates/up-wire-native/src/view.rs', lines 221:15-221:20
     Visibility: public -/
 def view.DirectAccessCheck.Insts.CoreCloneClone.clone
   (self : view.DirectAccessCheck) : Result view.DirectAccessCheck := do
   ok self
 
 /-- Trait implementation: [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::DirectAccessCheck}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 133:15-133:20 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 221:15-221:20 -/
 @[reducible]
 def view.DirectAccessCheck.Insts.CoreCloneClone : core.clone.Clone
   view.DirectAccessCheck := {
@@ -3376,7 +5554,7 @@ def view.DirectAccessCheck.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::view::{impl core::marker::Copy for up_wire_native::view::DirectAccessCheck}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 133:9-133:13 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 221:9-221:13 -/
 @[reducible]
 def view.DirectAccessCheck.Insts.CoreMarkerCopy : core.marker.Copy
   view.DirectAccessCheck := {
@@ -3384,14 +5562,14 @@ def view.DirectAccessCheck.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::AccessPath}::clone]:
-    Source: 'crates/up-wire-native/src/view.rs', lines 153:15-153:20
+    Source: 'crates/up-wire-native/src/view.rs', lines 241:15-241:20
     Visibility: public -/
 def view.AccessPath.Insts.CoreCloneClone.clone
   (self : view.AccessPath) : Result view.AccessPath := do
   ok self
 
 /-- Trait implementation: [up_wire_native::view::{impl core::clone::Clone for up_wire_native::view::AccessPath}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 153:15-153:20 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 241:15-241:20 -/
 @[reducible]
 def view.AccessPath.Insts.CoreCloneClone : core.clone.Clone view.AccessPath
   := {
@@ -3399,7 +5577,7 @@ def view.AccessPath.Insts.CoreCloneClone : core.clone.Clone view.AccessPath
 }
 
 /-- Trait implementation: [up_wire_native::view::{impl core::marker::Copy for up_wire_native::view::AccessPath}]
-    Source: 'crates/up-wire-native/src/view.rs', lines 153:9-153:13 -/
+    Source: 'crates/up-wire-native/src/view.rs', lines 241:9-241:13 -/
 @[reducible]
 def view.AccessPath.Insts.CoreMarkerCopy : core.marker.Copy view.AccessPath
   := {

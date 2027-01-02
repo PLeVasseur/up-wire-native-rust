@@ -15,7 +15,7 @@ fn drt_corpus_and_comparator_negative_control() -> Result<(), String> {
             corpus.len()
         ));
     }
-    // Verify corpus exercises both accept and reject outcomes across all 7 categories.
+    // Verify corpus exercises both accept and reject outcomes across all 8 categories.
     let required_markers = [
         ("geom ok", "geom ", " ok "),
         ("geom err_layout", "geom ", " err_layout"),
@@ -25,12 +25,14 @@ fn drt_corpus_and_comparator_negative_control() -> Result<(), String> {
         ("setup err_path", "setup ", " err_path "),
         ("setup err_spans", "setup ", " err_spans "),
         ("setup profile_wrap", "setup ", " err_path ok"),
-        ("access profile_legal", "access ", " 1 1 1 "),
-        ("access rejected", "access ", " 0 0 na "),
+        ("access err_storage", "access ", " err_storage "),
+        ("access profile_legal", "access ", " ok 1 1 1 "),
+        ("access rejected", "access ", " ok 0 0 na "),
         ("branch err_length", "branch ", " err_length "),
         ("branch header_only", "branch ", " header_only "),
         ("wait expired", "wait ", " expired "),
         ("wait success", "wait ", " success "),
+        ("pipe frame_err_storage", "pipe ", " frame_err_storage"),
         ("pipe lease issued", "pipe ", " lease:"),
         ("pipe protected_profile", "pipe ", ":protected_profile "),
         ("pipe screen error", "pipe ", " scr_err:"),
@@ -39,6 +41,26 @@ fn drt_corpus_and_comparator_negative_control() -> Result<(), String> {
         ("pipe unscreened refused", "pipe ", " unscr_refused"),
         ("tx ok", "tx ", " ok:"),
         ("tx err", "tx ", " err"),
+        ("prot ok", "prot ", " ok:"),
+        ("prot corrupt", "prot ", " err:wire_corrupt"),
+        ("prot undeclared", "prot ", " err:wire_undeclared_id"),
+        (
+            "prot identity mismatch",
+            "prot ",
+            " err:wire_identity_mismatch",
+        ),
+        ("prot misaddressed", "prot ", " err:misaddressed"),
+        ("prot stale", "prot ", " err:stale"),
+        ("prot wrong_call", "prot ", " err:wrong_call"),
+        ("prot outer_status", "prot ", " err:outer_status"),
+        ("prot non_value_failed", "prot ", " err:non_value_failed"),
+        ("prot non_value_final", "prot ", " err:non_value_final"),
+        (
+            "prot non_value_advisory",
+            "prot ",
+            " err:non_value_advisory",
+        ),
+        ("prot plain_profile", "prot ", " err:plain_profile"),
     ];
     for (label, prefix, needle) in required_markers {
         let hit = corpus

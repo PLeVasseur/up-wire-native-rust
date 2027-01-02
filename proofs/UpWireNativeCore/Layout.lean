@@ -96,84 +96,12 @@ theorem ceiling_try_from_spec (n : U64) :
       | .Ok c => c.max_octets.val = n.val ∧ ∀ s, (Native.NativeProfile.mk s n.val).ceiling = n.val
       | .Err e => 2 ^ 32 ≤ n.val ∧ absCause e = some .extent := by
   unfold layout.ExtentCeiling.impl.try_from_u64
-  by_cases h : n > 4294967295#u64
-  · simp only [h, ↓reduceIte]
-    refine ⟨_, rfl, ?_, rfl⟩
-    have : 4294967295 < n.val := by simpa using h
-    omega
-  · have h' : n.val ≤ 4294967295 := by simpa using h
-    simp only [h, ↓reduceIte]
-    set a := core.num.U64.to_le_bytes n with ha
-    have hlen : a.val.length = 8 := by
-      rw [ha]; simp [core.num.U64.to_le_bytes, BitVec.toLEBytes_length]
-    have h0 : Array.index_usize a 0#usize = ok (a.val[0]'(by omega)) :=
-      array_index_usize_eq a 0#usize (by simp [hlen])
-    have h1 : Array.index_usize a 1#usize = ok (a.val[1]'(by omega)) :=
-      array_index_usize_eq a 1#usize (by simp [hlen])
-    have h2 : Array.index_usize a 2#usize = ok (a.val[2]'(by omega)) :=
-      array_index_usize_eq a 2#usize (by simp [hlen])
-    have h3 : Array.index_usize a 3#usize = ok (a.val[3]'(by omega)) :=
-      array_index_usize_eq a 3#usize (by simp [hlen])
-    set res := core.num.U32.from_le_bytes (Array.make 4#usize [
-      a.val[0]'(by omega), a.val[1]'(by omega), a.val[2]'(by omega), a.val[3]'(by omega)])
-    have hrun : (do
-        let a1 ← lift (core.num.U64.to_le_bytes n)
-        let b0 ← Array.index_usize a1 0#usize
-        let b1 ← Array.index_usize a1 1#usize
-        let b2 ← Array.index_usize a1 2#usize
-        let b3 ← Array.index_usize a1 3#usize
-        let i ← lift (core.num.U32.from_le_bytes (Array.make 4#usize [ b0, b1, b2, b3 ]))
-        ok (core.result.Result.Ok (layout.ExtentCeiling.mk i) :
-          core.result.Result layout.ExtentCeiling layout.NativeWireError)) =
-        ok (core.result.Result.Ok (layout.ExtentCeiling.mk res) :
-          core.result.Result layout.ExtentCeiling layout.NativeWireError) := by
-      simp only [← ha, lift, bind_ok]
-      rw [h0, bind_ok, h1, bind_ok, h2, bind_ok, h3, bind_ok]
-    have hbv : res.bv = n.bv.setWidth 32 := by
-      apply BitVec.eq_of_getElem_eq
-      intro j hj
-      simp only [res, core.num.U32.from_le_bytes, U32.bv, BitVec.getElem_cast, BitVec.getElem_setWidth]
-      rw [BitVec.fromLEBytes_getElem]
-      have hbyte : ∀ k (hk : k < 4),
-          U8.bv (a.val[k]'(by omega)) =
-            n.bv.toLEBytes[k]'(by simp [BitVec.toLEBytes_length]; omega) := by
-        intro k hk
-        have heq : a.val = n.bv.toLEBytes.map (@UScalar.mk UScalarTy.U8) := by
-          simp [ha, core.num.U64.to_le_bytes]
-        have hg := congrArg (fun l => l[k]?) heq
-        have h1 : a.val[k]? = some (a.val[k]'(by omega)) := List.getElem?_eq_getElem (by omega)
-        have h2 : (n.bv.toLEBytes.map (@UScalar.mk UScalarTy.U8))[k]? =
-            some (@UScalar.mk UScalarTy.U8 (n.bv.toLEBytes[k]'(by simp [BitVec.toLEBytes_length]; omega))) := by
-          rw [List.getElem?_map, List.getElem?_eq_getElem (by simp [BitVec.toLEBytes_length]; omega), Option.map_some]
-        rw [h1, h2, Option.some.injEq] at hg
-        rw [hg]
-      have hj64 : j < 64 := by omega
-      have hstep : ∀ k (hk : k < 4), j / 8 = k →
-          Byte.testBit (U8.bv (a.val[k]'(by omega))) (j % 8) = n.bv.getLsbD j := by
-        intro k hk hkd
-        rw [hbyte k hk, BitVec.toLEBytes_getElem_testBit n.bv k (j % 8)
-          (by simp [BitVec.toLEBytes_length]; omega) (by omega), BitVec.getLsbD_eq_getElem hj64]
-        have he : 8 * k + j % 8 = j := by omega
-        simp [he]
-      have hidx : j / 8 = 0 ∨ j / 8 = 1 ∨ j / 8 = 2 ∨ j / 8 = 3 := by omega
-      rcases hidx with hd | hd | hd | hd
-      · simp only [hd, List.map_cons, List.map_nil, List.getElem_cons_zero, Array.make_val]
-        exact hstep 0 (by omega) hd
-      · simp only [hd, List.map_cons, List.map_nil, List.getElem_cons_succ, List.getElem_cons_zero,
-          Array.make_val]
-        exact hstep 1 (by omega) hd
-      · simp only [hd, List.map_cons, List.map_nil, List.getElem_cons_succ, List.getElem_cons_zero,
-          Array.make_val]
-        exact hstep 2 (by omega) hd
-      · simp only [hd, List.map_cons, List.map_nil, List.getElem_cons_succ, List.getElem_cons_zero,
-          Array.make_val]
-        exact hstep 3 (by omega) hd
-    have hval : res.val = n.val := by
-      have hn : n.bv.toNat ≤ 4294967295 := h'
-      change res.bv.toNat = n.bv.toNat
-      rw [hbv, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-    refine ⟨_, hrun, hval, ?_⟩
-    intro s
+  obtain ⟨o, ho, hspec⟩ := u64_to_u32_checked_spec n
+  rw [ho, bind_ok]
+  cases o with
+  | none => exact ⟨.Err .Extent, rfl, hspec, rfl⟩
+  | some narrow =>
+    refine ⟨.Ok { max_octets := narrow }, rfl, hspec.1, fun s => ?_⟩
     simp only [Native.NativeProfile.ceiling, wireU32Max]
     omega
 

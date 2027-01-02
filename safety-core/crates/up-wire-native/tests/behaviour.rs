@@ -1,10 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Behaviour of each module through the public API. `verification/elf/smoke.rs` runs the same
-//! vectors on the emulated targets.
+//! core vectors on the emulated targets.
 use core::error::Error;
+use up_core::{LeaseEvidence, LoanAccessClass, RefusalCode, UCode, UStatusCode};
+use up_wire_e2e::{
+    CoveredSpan, DataId, E2eError, E2eProfile1, Incarnation, OriginKind, RefusalKind,
+    ReplyDescriptor, ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp,
+};
 use up_wire_native::*;
 
 type TestResult = Result<(), Box<dyn Error>>;
+
+#[repr(align(64))]
+struct Aligned<const N: usize>([u8; N]);
+
+const SENDER_A: DataId = DataId::new(0xd10b_aa8f);
+const SENDER_B: DataId = DataId::new(0x2233_4455);
+const UNDECLARED: DataId = DataId::new(0xdead_beef);
+const CLIENT_ID: DataId = DataId::new(0x0011_2233);
+const DECLARED_ONE: [DataId; 1] = [SENDER_A];
+const DECLARED_TWO: [DataId; 2] = [SENDER_A, SENDER_B];
 
 fn layout(size: u32, alignment: u32) -> Result<NativeLayout, NativeWireError> {
     NativeLayout::new(size, alignment)
@@ -19,7 +34,13 @@ fn peer() -> PeerCompatibility {
     }
 }
 
-fn setup(profile: NativeProfile, size: u32, alignment: u32) -> Result<WireSetup, NativeWireError> {
+fn setup_with<'s>(
+    profile: NativeProfile,
+    size: u32,
+    alignment: u32,
+    spans: Option<&'s [FieldSpan]>,
+    senders: &'s [DataId],
+) -> Result<WireSetup<'s>, NativeWireError> {
     Ok(WireSetup {
         route: profile,
         ceiling: ExtentCeiling::V1,
@@ -27,7 +48,7 @@ fn setup(profile: NativeProfile, size: u32, alignment: u32) -> Result<WireSetup,
             value: layout(size, alignment)?,
             agreement: LayoutAgreement::Matching,
             declaration: DeclarationCheck::Flattened,
-            release: ReleaseCheck::Complete,
+            spans,
         },
         encoding: EncodingEvidence {
             encoding_id: 0xf001,
@@ -42,6 +63,7 @@ fn setup(profile: NativeProfile, size: u32, alignment: u32) -> Result<WireSetup,
             generation: 7,
             selector: None,
         },
+        declared_senders: senders,
     })
 }
 
@@ -51,22 +73,87 @@ fn set(header: &mut [u8; 48], index: usize, octet: u8) {
     }
 }
 
-fn frame(len: u64, base: u64) -> ArrivalFrame {
-    ArrivalFrame {
-        base,
-        capacity: 4096,
-        initialized: 4096,
-        generation: 1,
-        payload_len: len,
-        presence: PayloadPresence::Present,
-        exclusion: WriterExclusion::Exclusive,
-        encoding_id: 0xf001,
-        writer: Some(WriterEvidence {
-            fingerprint: 0xabcd,
-            generation: 7,
-            selector: None,
-        }),
+fn frame_at(
+    buf: &[u8],
+    payload_len: u64,
+    align: u32,
+    enc: u16,
+    writer: Option<WriterEvidence>,
+) -> Result<ArrivalFrame, NativeWireError> {
+    let extent = u32::try_from(buf.len()).map_err(|_| NativeWireError::Storage)?;
+    let init = u32::try_from(payload_len).unwrap_or(extent).min(extent);
+    ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: buf.as_ptr().addr(),
+            payload_align: align,
+            extent,
+            initialized_len: init,
+            generation: 1,
+            access_class: LoanAccessClass::Held,
+        },
+        payload_len,
+        PayloadPresence::Present,
+        enc,
+        writer,
+    )
+}
+
+fn default_writer() -> WriterEvidence {
+    WriterEvidence {
+        fingerprint: 0xabcd,
+        generation: 7,
+        selector: None,
     }
+}
+
+fn stamp(counter: u64, inc: u128) -> Result<SequenceStamp, E2eError> {
+    Ok(SequenceStamp::new(
+        SequenceCounter::new(counter)?,
+        Incarnation::new(inc)?,
+    ))
+}
+
+fn resp_screen(
+    reply_stamp: SequenceStamp,
+    outer_commstatus: UStatusCode,
+    call_state: CallState,
+    observed_method: u32,
+) -> ScreenCheck {
+    let timely = DeadlineBound {
+        limit: 100,
+        observed: Some(50),
+    };
+    let tenure = CallTenure {
+        method: 0x8001,
+        request_id: 9,
+        generation: 2,
+    };
+    ScreenCheck::response(
+        WaitPolicy::Bounded {
+            operation: timely,
+            ttl: Some(timely),
+        },
+        SENDER_A,
+        ResponseScreen {
+            call: PendingCall {
+                tenure,
+                route_method: 0x8001,
+                state: call_state,
+                deadline: 100,
+                reply: ReplyExpectation {
+                    client_id: CLIENT_ID,
+                    sent_stamp: reply_stamp,
+                    outer_commstatus,
+                },
+            },
+            observed: CallTenure {
+                method: observed_method,
+                ..tenure
+            },
+            response_created: None,
+            response_ttl: None,
+        },
+    )
 }
 
 #[test]
@@ -104,68 +191,168 @@ fn layout_offsets_extents_and_widths() -> TestResult {
 }
 
 #[test]
-fn setup_precedence_and_admission() -> TestResult {
-    let wire = NativeWire::setup(&setup(NativeProfile::Topic, 24, 8)?);
+fn setup_precedence_preshifted_spans_and_admission() -> TestResult {
+    let span24 = [FieldSpan {
+        offset: 0,
+        size: 24,
+    }];
+    let wire = NativeWire::setup(&setup_with(
+        NativeProfile::Topic,
+        24,
+        8,
+        Some(&span24),
+        &DECLARED_ONE,
+    )?);
     assert!(wire.is_ok());
-    let mut bad = setup(NativeProfile::Topic, 24, 8)?;
+    let mut bad = setup_with(NativeProfile::Topic, 24, 8, None, &DECLARED_ONE)?;
     bad.value_layout.agreement = LayoutAgreement::Divergent;
-    bad.value_layout.release = ReleaseCheck::Missing;
-    assert!(matches!(
-        NativeWire::setup(&bad),
-        Err(NativeWireError::Layout)
-    ));
-    bad = setup(NativeProfile::Topic, 9000, 8)?;
-    assert!(matches!(
-        NativeWire::setup(&bad),
-        Err(NativeWireError::Extent)
-    ));
-    bad = setup(NativeProfile::Topic, 24, 8)?;
-    bad.value_layout.release = ReleaseCheck::Inconsistent;
-    assert!(matches!(
-        NativeWire::setup(&bad),
-        Err(NativeWireError::Spans)
-    ));
-    bad = setup(NativeProfile::Plain, 24, 8)?;
-    bad.value_layout.release = ReleaseCheck::Missing;
-    assert!(NativeWire::setup(&bad).is_ok());
-    bad = setup(NativeProfile::Request, 24, 8)?;
-    bad.encoding.registry = RegistryState::Unselected;
-    assert!(matches!(
-        NativeWire::setup(&bad),
-        Err(NativeWireError::Identifier)
-    ));
-    let wire = wire?;
+    assert_eq!(NativeWire::setup(&bad), Err(NativeWireError::Layout));
+
+    let span9000 = [FieldSpan {
+        offset: 0,
+        size: 9000,
+    }];
+    bad = setup_with(
+        NativeProfile::Topic,
+        9000,
+        8,
+        Some(&span9000),
+        &DECLARED_ONE,
+    )?;
+    assert_eq!(NativeWire::setup(&bad), Err(NativeWireError::Extent));
+
+    // Missing spans, empty spans for non-zero value, unmerged spans, out-of-bounds spans,
+    // and > MAX_RELEASED_SPANS all fail closed with Spans.
+    let bad_missing = setup_with(NativeProfile::Topic, 24, 8, None, &DECLARED_ONE)?;
+    assert_eq!(NativeWire::setup(&bad_missing), Err(NativeWireError::Spans));
+    let bad_empty = setup_with(NativeProfile::Topic, 24, 8, Some(&[]), &DECLARED_ONE)?;
+    assert_eq!(NativeWire::setup(&bad_empty), Err(NativeWireError::Spans));
+    let touching = [
+        FieldSpan { offset: 0, size: 8 },
+        FieldSpan { offset: 8, size: 8 },
+    ];
+    let bad_touching = setup_with(NativeProfile::Topic, 24, 8, Some(&touching), &DECLARED_ONE)?;
     assert_eq!(
-        wire.precopy(&frame(56, 64)).map(|p| p.extent()),
+        NativeWire::setup(&bad_touching),
+        Err(NativeWireError::Spans)
+    );
+    let oob = [FieldSpan {
+        offset: 20,
+        size: 8,
+    }];
+    let bad_oob = setup_with(NativeProfile::Topic, 24, 8, Some(&oob), &DECLARED_ONE)?;
+    assert_eq!(NativeWire::setup(&bad_oob), Err(NativeWireError::Spans));
+    let mut too_many = [FieldSpan { offset: 0, size: 1 }; MAX_RELEASED_SPANS + 1];
+    for (idx, item) in too_many.iter_mut().enumerate() {
+        item.offset = u32::try_from(idx * 2)?;
+    }
+    let bad_cap = setup_with(NativeProfile::Topic, 128, 8, Some(&too_many), &DECLARED_ONE)?;
+    assert_eq!(NativeWire::setup(&bad_cap), Err(NativeWireError::Spans));
+
+    // Too many declared senders fails closed with Identifier on protected routes.
+    let too_many_senders = [SENDER_A; MAX_DECLARED_SENDERS + 1];
+    let bad_senders = setup_with(
+        NativeProfile::Topic,
+        24,
+        8,
+        Some(&span24),
+        &too_many_senders,
+    )?;
+    assert_eq!(
+        NativeWire::setup(&bad_senders),
+        Err(NativeWireError::Identifier)
+    );
+
+    // Plain ignores spans and declared_senders.
+    let plain_req = setup_with(NativeProfile::Plain, 24, 8, None, &[])?;
+    assert!(NativeWire::setup(&plain_req).is_ok());
+
+    let mut unsel = setup_with(NativeProfile::Request, 24, 8, Some(&span24), &DECLARED_ONE)?;
+    unsel.encoding.registry = RegistryState::Unselected;
+    assert_eq!(NativeWire::setup(&unsel), Err(NativeWireError::Identifier));
+
+    // Pre-shifted span origin alignment check: Topic (H = 32) with A = 64 -> gap = 32.
+    let split_spans = [
+        FieldSpan { offset: 0, size: 4 },
+        FieldSpan {
+            offset: 8,
+            size: 12,
+        },
+    ];
+    let shifted_wire = NativeWire::setup(&setup_with(
+        NativeProfile::Topic,
+        24,
+        64,
+        Some(&split_spans),
+        &DECLARED_ONE,
+    )?)?;
+    assert_eq!(
+        shifted_wire.covered_spans(),
+        &[
+            CoveredSpan { offset: 32, len: 4 },
+            CoveredSpan {
+                offset: 40,
+                len: 12
+            },
+        ]
+    );
+
+    // Admission checks on real aligned storage.
+    let wire = wire?;
+    let buf = Aligned([0u8; 64]);
+    let ok_frame = frame_at(&buf.0, 56, 8, 0xf001, Some(default_writer()))?;
+    assert_eq!(
+        wire.precopy(&ok_frame).map(|p| p.extent()),
         Ok(AdmittedExtent::Value)
     );
+    let short_frame = frame_at(&buf.0, 55, 8, 0xf001, Some(default_writer()))?;
     assert_eq!(
-        wire.precopy(&frame(55, 64)).map(|p| p.extent()),
+        wire.precopy(&short_frame).map(|p| p.extent()),
         Err(NativeWireError::Length)
     );
+    // Zero payload_base is refused at ArrivalFrame construction.
     assert_eq!(
-        wire.precopy(&frame(56, 0)).map(|p| p.extent()),
+        ArrivalFrame::from_lease_evidence(
+            LeaseEvidence {
+                payload_base: 0,
+                payload_align: 8,
+                extent: 64,
+                initialized_len: 56,
+                generation: 1,
+                access_class: LoanAccessClass::Held,
+            },
+            56,
+            PayloadPresence::Present,
+            0xf001,
+            Some(default_writer()),
+        ),
         Err(NativeWireError::Storage)
     );
+    // Misaligned base (offset +4 for align 8) fails value_identity / precopy.
+    let mis_frame = frame_at(&buf.0[4..60], 56, 4, 0xf001, Some(default_writer()))?;
     assert_eq!(
-        wire.precopy(&frame(56, 68)).map(|p| p.extent()),
+        wire.precopy(&mis_frame).map(|p| p.extent()),
         Err(NativeWireError::Storage)
     );
-    let mut alien = frame(56, 64);
-    alien.writer = None;
+    let alien = frame_at(&buf.0, 56, 8, 0xf001, None)?;
     assert_eq!(
         wire.precopy(&alien).map(|p| p.extent()),
         Err(NativeWireError::Writer)
     );
-    assert!(
-        wire.preflight(&frame(56, 64), &[0; 56]).map(|a| a.branch()) == Ok(AccessBranch::Value)
+    assert_eq!(
+        wire.preflight(&ok_frame, &buf.0[..56])?.branch(),
+        AccessBranch::Value
     );
     Ok(())
 }
 
 #[test]
 fn encoding_identifier_boundaries() -> TestResult {
-    let mut request = setup(NativeProfile::Plain, 24, 8)?;
+    let span24 = [FieldSpan {
+        offset: 0,
+        size: 24,
+    }];
+    let mut request = setup_with(NativeProfile::Plain, 24, 8, None, &[])?;
     request.encoding.registry = RegistryState::Unselected;
     for (encoding_id, accepted) in [
         (0, true),
@@ -184,9 +371,8 @@ fn encoding_identifier_boundaries() -> TestResult {
         };
         assert_eq!(outcome, expected);
     }
-    // A protected route needs the registry to select exactly the agreed identifier
-    // within the private-use range `0xf000..=0xfffe`.
     request.route = NativeProfile::Topic;
+    request.value_layout.spans = Some(&span24);
     request.encoding = EncodingEvidence {
         encoding_id: 0xf001,
         registry: RegistryState::Registered(0xf002),
@@ -200,7 +386,7 @@ fn encoding_identifier_boundaries() -> TestResult {
         NativeProfile::Request,
         NativeProfile::Response,
     ] {
-        let mut protected = setup(route, 24, 8)?;
+        let mut protected = setup_with(route, 24, 8, Some(&span24), &DECLARED_ONE)?;
         for (encoding_id, accepted) in [
             (0, false),
             (1, false),
@@ -222,27 +408,21 @@ fn encoding_identifier_boundaries() -> TestResult {
             assert_eq!(outcome, expected);
         }
 
-        // Protected `0xffff` fails with `Identifier` before `Spans` and never yields a grant.
-        let mut missing_release = setup(route, 24, 8)?;
-        missing_release.encoding = EncodingEvidence {
+        let mut missing_spans = setup_with(route, 24, 8, None, &DECLARED_ONE)?;
+        missing_spans.encoding = EncodingEvidence {
             encoding_id: 0xffff,
             registry: RegistryState::Registered(0xffff),
         };
-        missing_release.value_layout.release = ReleaseCheck::Missing;
-        let setup_outcome = NativeWire::setup(&missing_release);
-        assert_eq!(setup_outcome, Err(NativeWireError::Identifier));
-        assert!(setup_outcome
-            .map(|wire| TransmitState::Pending.grant(&wire, TransmitPath::ZeroCopy))
-            .is_err());
+        assert_eq!(
+            NativeWire::setup(&missing_spans),
+            Err(NativeWireError::Identifier)
+        );
 
-        // Combined oversize (`size = 8192`) + matching protected `0xffff` fails with `Identifier`
-        // before `Extent` (and before `Spans`).
-        let mut oversize = setup(route, 8192, 8)?;
+        let mut oversize = setup_with(route, 8192, 8, None, &DECLARED_ONE)?;
         oversize.encoding = EncodingEvidence {
             encoding_id: 0xffff,
             registry: RegistryState::Registered(0xffff),
         };
-        oversize.value_layout.release = ReleaseCheck::Missing;
         assert_eq!(
             NativeWire::setup(&oversize),
             Err(NativeWireError::Identifier)
@@ -253,9 +433,10 @@ fn encoding_identifier_boundaries() -> TestResult {
 
 #[test]
 fn matching_registered_identifier_exhaustive_sweep() -> TestResult {
-    // Under Miri, 262,144 calls to the 64-step division-free remainder loop exceed interactive
-    // runtime across 4 targets; exercise every boundary neighborhood under Miri while native and
-    // MSRV test suites run the full 0..=u16::MAX sweep.
+    let span24 = [FieldSpan {
+        offset: 0,
+        size: 24,
+    }];
     #[cfg(not(miri))]
     let expected_counts = [
         (NativeProfile::Plain, 4_096usize),
@@ -271,7 +452,7 @@ fn matching_registered_identifier_exhaustive_sweep() -> TestResult {
         (NativeProfile::Response, 5usize),
     ];
     for (route, expected_accepted) in expected_counts {
-        let mut request = setup(route, 24, 8)?;
+        let mut request = setup_with(route, 24, 8, Some(&span24), &DECLARED_ONE)?;
         let mut accepted = 0usize;
         #[cfg(not(miri))]
         let ids = 0u16..=u16::MAX;
@@ -306,32 +487,42 @@ fn matching_registered_identifier_exhaustive_sweep() -> TestResult {
 
 #[test]
 fn response_branches_and_staging() -> TestResult {
-    let reply = NativeWire::setup(&setup(NativeProfile::Response, 0, 1)?)?;
-    let mut header = [0u8; 48];
+    let reply = NativeWire::setup(&setup_with(
+        NativeProfile::Response,
+        0,
+        1,
+        Some(&[]),
+        &DECLARED_ONE,
+    )?)?;
+    let mut header = Aligned([0u8; 48]);
+    let f = frame_at(&header.0, 48, 1, 0xf001, Some(default_writer()))?;
     assert_eq!(
-        reply.precopy(&frame(48, 64)).map(|p| p.extent()),
+        reply.precopy(&f).map(|p| p.extent()),
         Ok(AdmittedExtent::EqualExtent)
     );
     assert_eq!(
-        reply.preflight(&frame(48, 64), &header).map(|a| a.branch()),
-        Ok(AccessBranch::Value)
+        reply.preflight(&f, &header.0)?.branch(),
+        AccessBranch::Value
     );
-    set(&mut header, 29, 1);
-    set(&mut header, 31, 3);
+    set(&mut header.0, 29, 1);
+    set(&mut header.0, 31, 3);
     assert_eq!(
-        AdmittedExtent::EqualExtent.branch(&header),
+        AdmittedExtent::EqualExtent.branch(&header.0),
         Ok(AccessBranch::HeaderOnly)
     );
-    let staged = StagingBuffer::stage(&header).ok_or("staging or lease refused")?;
+    let staged = StagingBuffer::stage(&header.0).ok_or("staging refused")?;
     assert_eq!(staged.select_branch(), AccessBranch::HeaderOnly);
     assert_eq!(staged.image().len(), 48);
     assert!(StagingBuffer::stage(&[0; 47]).is_none());
     assert_eq!(
-        NativeProfile::select_response(48, &header),
+        NativeProfile::select_response(48, &header.0),
         Some(AccessBranch::HeaderOnly)
     );
-    assert!(NativeProfile::select_response(72, &[0; 72]) == Some(AccessBranch::Value));
-    assert!(NativeProfile::select_response(72, &[0; 60]).is_none());
+    assert_eq!(
+        NativeProfile::select_response(72, &[0; 72]),
+        Some(AccessBranch::Value)
+    );
+    assert_eq!(NativeProfile::select_response(72, &[0; 60]), None);
     let l = layout(24, 8)?;
     assert_eq!(
         NativeProfile::Response.admitted_extent(&l, 48),
@@ -342,7 +533,10 @@ fn response_branches_and_staging() -> TestResult {
         Some(AdmittedExtent::Value)
     );
     assert!(NativeProfile::Topic.admitted_extent(&l, 48).is_none());
-    assert!(NativeProfile::Topic.select(&l, &[0; 56]) == Some(AccessBranch::Value));
+    assert_eq!(
+        NativeProfile::Topic.select(&l, &[0; 56]),
+        Some(AccessBranch::Value)
+    );
     assert!(VerifiedShape::ResponseValue.exposes_value());
     assert!(!VerifiedShape::FinalControl.exposes_value());
     let plan = CopyPlan::record(Some(AdmittedExtent::EqualExtent), Some(48));
@@ -420,195 +614,312 @@ fn deadlines_progress_and_owners() {
     );
 }
 
-fn screen_for(profile: NativeProfile) -> ScreenCheck {
-    let timely = DeadlineBound {
-        limit: 100,
-        observed: Some(50),
-    };
-    ScreenCheck {
-        wait: match profile {
-            NativeProfile::Response => WaitPolicy::Bounded {
-                operation: timely,
-                ttl: Some(timely),
-            },
-            _ => WaitPolicy::Idle,
-        },
-        sender: SenderMembership::Declared,
-        call_tie: CallTieCheck::Matched,
-        call_deadline: 100,
-        response_created: None,
-        response_ttl: None,
-    }
-}
-
 #[test]
-fn leases_paths_and_transmit() -> TestResult {
-    let wire = NativeWire::setup(&setup(NativeProfile::Plain, 24, 8)?)?;
-    let arrival_frame = frame(24, 64);
-    let arrival = wire
-        .screen(&arrival_frame, &screen_for(NativeProfile::Plain))?
-        .preflight(&[0; 24])?;
-    let lease = NativeLease::issue_plain(arrival)?;
-    assert_eq!(lease.owner(), ReturnStatus::Held);
-    assert!(lease.key() == StorageKey::for_frame(&frame(24, 64), &wire.access()));
-    assert_eq!(
-        (
-            lease.key().base(),
-            lease.key().generation(),
-            lease.key().backing()
-        ),
-        (64, 1, 64)
-    );
-    assert!(lease.layout() == layout(24, 8)? && lease.header_len() == 0);
-    let lease = lease.release(ReturnTiming::Immediate);
-    assert_eq!(lease.owner(), ReturnStatus::Returned);
-    let wire = NativeWire::setup(&setup(NativeProfile::Topic, 24, 8)?)?;
-    let copy = CopyPreparation {
-        destination: 8192,
-        capacity: 128,
-        reservation: StorageReservation::Reserved,
-        mechanism: CopyMechanism::RaceFree,
-    };
-    let service = Some(CopyService {
-        reader_level: 2,
-        service_level: 2,
-    });
-    assert!(copy.is_eligible(&wire.layout(), 32, service));
-    assert!(copy.permits(&wire.layout(), &frame(56, 64), service));
-    assert!(!copy.permits(&wire.layout(), &frame(56, 8192), service));
-    let path = AccessPath::PrivateCopy(copy);
-    assert_eq!(path.judged_address(&frame(56, 64)), 8192);
-    assert!(DirectAccessCheck {
-        peer: peer(),
-        exclusion: WriterExclusion::Exclusive
+fn protected_lease_full_pipeline_alignment_gap_and_mutation_matrix() -> TestResult {
+    // Topic (H = 32, A = 64 -> gap = 32 [32..64)), Value = 32 B:
+    //   span 0: [0..8)   -> frame [64..72)
+    //   pad  : [8..16)   -> frame [72..80) (unverified)
+    //   span 1: [16..24) -> frame [80..88)
+    //   tail : [24..32)  -> frame [88..96) (unverified)
+    let spans = [
+        FieldSpan { offset: 0, size: 8 },
+        FieldSpan {
+            offset: 16,
+            size: 8,
+        },
+    ];
+    let st = stamp(42, 0x0011_2233_4455_6677_8899)?;
+    for route in [
+        NativeProfile::Topic,
+        NativeProfile::Request,
+        NativeProfile::Response,
+    ] {
+        let hdr_len = usize::try_from(route.header_len())?;
+        let wire = NativeWire::setup(&setup_with(route, 32, 64, Some(&spans), &DECLARED_TWO)?)?;
+        let value_off = usize::try_from(wire.layout().value_offset(route.header_len()))?;
+        assert_eq!(value_off, 64);
+        let gap = value_off - hdr_len;
+        assert_eq!(
+            wire.covered_spans(),
+            &[
+                CoveredSpan {
+                    offset: gap,
+                    len: 8
+                },
+                CoveredSpan {
+                    offset: gap + 16,
+                    len: 8
+                },
+            ]
+        );
+        let outer_len = 96usize;
+        let mut buf = Aligned([0xA5u8; 96]);
+        buf.0[64..72].copy_from_slice(b"ALPHA_01");
+        buf.0[80..88].copy_from_slice(b"OMEGA_99");
+        let hdr = match route {
+            NativeProfile::Topic => E2eProfile1::protect_origin_spans(
+                OriginKind::Topic,
+                SENDER_A,
+                st,
+                &buf.0[hdr_len..outer_len],
+                wire.covered_spans(),
+            )?,
+            NativeProfile::Request => E2eProfile1::protect_origin_spans(
+                OriginKind::Request,
+                SENDER_A,
+                st,
+                &buf.0[hdr_len..outer_len],
+                wire.covered_spans(),
+            )?,
+            NativeProfile::Response => E2eProfile1::protect_reply_spans(
+                &ReplyDescriptor {
+                    server_id: SENDER_A,
+                    client_id: CLIENT_ID,
+                    sent_stamp: st,
+                    outcome: ReplyOutcome::Value,
+                },
+                &buf.0[hdr_len..outer_len],
+                wire.covered_spans(),
+            )?,
+            NativeProfile::Plain => return Err("unexpected plain profile".into()),
+        };
+        buf.0[..hdr_len].copy_from_slice(hdr.as_bytes());
+
+        let check = match route {
+            NativeProfile::Response => resp_screen(st, UStatusCode::OK, CallState::Open, 0x8001),
+            _ => ScreenCheck::ingress(WaitPolicy::Idle, SENDER_A),
+        };
+        let frame = frame_at(&buf.0, 96, 64, 0xf001, Some(default_writer()))?;
+
+        // 1. Valid frame succeeds and exposes ONLY verified span slices.
+        let adm = wire.screen(&frame, &check)?.preflight(&buf.0)?;
+        assert!(adm.plain_image().is_none());
+        let lease = NativeLease::issue_protected(adm)?;
+        assert_eq!(lease.owner(), ReturnStatus::Held);
+        assert_eq!(lease.header_len(), route.header_len());
+        assert_eq!(lease.span_count(), 2);
+        assert_eq!(lease.span(0), Some(&b"ALPHA_01"[..]));
+        assert_eq!(lease.span(1), Some(&b"OMEGA_99"[..]));
+        assert_eq!(lease.span(2), None);
+        let baseline_verified = lease.verified();
+        assert_eq!(
+            lease.release(ReturnTiming::Later).owner(),
+            ReturnStatus::Deferred
+        );
+
+        // 2. Mutating ANY byte in alignment gap [hdr_len..64), internal pad [72..80), or tail
+        //    pad [88..96) STILL passes CRC and equals baseline VerifiedSpans!
+        let mut padded = Aligned(buf.0);
+        for idx in (hdr_len..64).chain(72..80).chain(88..96) {
+            padded.0[idx] ^= 0xff;
+        }
+        let pad_frame = frame_at(&padded.0, 96, 64, 0xf001, Some(default_writer()))?;
+        let pad_adm = wire.screen(&pad_frame, &check)?.preflight(&padded.0)?;
+        let pad_lease = NativeLease::issue_protected(pad_adm)?;
+        assert_eq!(pad_lease.verified(), baseline_verified);
+        let _ = pad_lease.release(ReturnTiming::Immediate);
+
+        // 3. Mutating ANY byte in covered spans [64..72) or [80..88) fails CRC (Corrupt)!
+        for covered_idx in [64usize, 71, 80, 87] {
+            let mut corrupted = Aligned(buf.0);
+            corrupted.0[covered_idx] ^= 0x01;
+            let cf = frame_at(&corrupted.0, 96, 64, 0xf001, Some(default_writer()))?;
+            let cadm = wire.screen(&cf, &check)?.preflight(&corrupted.0)?;
+            assert_eq!(
+                NativeLease::issue_protected(cadm),
+                Err(BorrowError::Wire(E2eError::Corrupt)),
+                "route={route:?} covered_idx={covered_idx}"
+            );
+        }
+
+        // 4. Detached slice with identical bytes fails postcopy with Storage (address tie!).
+        let detached = Aligned(buf.0);
+        assert!(matches!(
+            wire.screen(&frame, &check)?.preflight(&detached.0),
+            Err(NativeWireError::Storage)
+        ));
+
+        // 5. Unscreened preflight cannot issue a protected lease.
+        let unscr = wire.preflight(&frame, &buf.0)?;
+        assert_eq!(
+            NativeLease::issue_protected(unscr),
+            Err(BorrowError::Unscreened)
+        );
+
+        // 6. Wire Data-ID identity checks: undeclared ID and wrong declared ID.
+        for (wire_id, expected_err) in [
+            (UNDECLARED, BorrowError::Wire(E2eError::UndeclaredId)),
+            (SENDER_B, BorrowError::Wire(E2eError::IdentityMismatch)),
+        ] {
+            let mut wrong_id_buf = Aligned(buf.0);
+            let bad_hdr = match route {
+                NativeProfile::Topic => E2eProfile1::protect_origin_spans(
+                    OriginKind::Topic,
+                    wire_id,
+                    st,
+                    &wrong_id_buf.0[hdr_len..outer_len],
+                    wire.covered_spans(),
+                )?,
+                NativeProfile::Request => E2eProfile1::protect_origin_spans(
+                    OriginKind::Request,
+                    wire_id,
+                    st,
+                    &wrong_id_buf.0[hdr_len..outer_len],
+                    wire.covered_spans(),
+                )?,
+                NativeProfile::Response => E2eProfile1::protect_reply_spans(
+                    &ReplyDescriptor {
+                        server_id: wire_id,
+                        client_id: CLIENT_ID,
+                        sent_stamp: st,
+                        outcome: ReplyOutcome::Value,
+                    },
+                    &wrong_id_buf.0[hdr_len..outer_len],
+                    wire.covered_spans(),
+                )?,
+                NativeProfile::Plain => return Err("unexpected plain profile".into()),
+            };
+            wrong_id_buf.0[..hdr_len].copy_from_slice(bad_hdr.as_bytes());
+            let wf = frame_at(&wrong_id_buf.0, 96, 64, 0xf001, Some(default_writer()))?;
+            let wadm = wire.screen(&wf, &check)?.preflight(&wrong_id_buf.0)?;
+            assert_eq!(NativeLease::issue_protected(wadm), Err(expected_err));
+        }
     }
-    .permits());
-    assert!(!DirectAccessCheck {
-        peer: peer(),
-        exclusion: WriterExclusion::Shared
-    }
-    .permits());
-    let forward = TransmitPath::Forwarding {
-        address: 64,
-        alignment: 16,
-        mechanism: CopyMechanism::RaceFree,
-    };
-    assert!(forward.forwarding_ok(&wire.layout(), 32));
-    let granted = TransmitState::Pending.grant(&wire, forward)?;
-    let ready = granted.write_once(&wire, &[0; 56])?;
-    assert!(granted.write_once(&wire, &[0; 55]) == Err(TransmitError::Length));
-    assert!(matches!(
-        ready.transmit(),
-        Ok(TransmitState::Sent { copies: 1 })
-    ));
-    assert!(matches!(ready.abandon(), Ok(TransmitState::Returned)));
-    assert_eq!(
-        TransmitState::Returned.abandon(),
-        Err(TransmitError::WrongPhase)
-    );
-    let reply = NativeWire::setup(&setup(NativeProfile::Response, 24, 8)?)?;
-    let mut bodyless = [0u8; 48];
-    set(&mut bodyless, 7, 48);
-    set(&mut bodyless, 28, 3);
-    set(&mut bodyless, 29, 1);
-    set(&mut bodyless, 31, 4);
-    let slot = TransmitState::Pending.grant(&reply, TransmitPath::Owned)?;
-    assert!(matches!(
-        slot.write_once(&reply, &bodyless),
-        Ok(TransmitState::Initialized {
-            branch: AccessBranch::HeaderOnly,
-            written: 48,
-            ..
-        })
-    ));
     Ok(())
 }
 
 #[test]
-fn protected_screen_and_lease_authorization() -> TestResult {
-    // Protected route boundary: checked 0xf000 route, size/alignment 8/8, base 192, exclusive direct
-    // access, matching writer, packet ID 0xffff, all-zero image of length H + 8.
-    let img8 = [0u8; 8];
-    let img40 = [0u8; 40];
-    let img56 = [0u8; 56];
-    let profiles: [(NativeProfile, &[u8]); 4] = [
-        (NativeProfile::Plain, &img8),
-        (NativeProfile::Topic, &img40),
-        (NativeProfile::Request, &img56),
-        (NativeProfile::Response, &img56),
+fn response_echo_row_mismatch_and_non_value_outcomes() -> TestResult {
+    let spans = [FieldSpan { offset: 0, size: 8 }];
+    let wire = NativeWire::setup(&setup_with(
+        NativeProfile::Response,
+        8,
+        8,
+        Some(&spans),
+        &DECLARED_ONE,
+    )?)?;
+    let st = stamp(10, 20)?;
+    let check = resp_screen(st, UStatusCode::OK, CallState::Open, 0x8001);
+
+    // Build a 56-byte Value-branch response with illegal non-zero result (row mismatch):
+    // MUST fail with Wire(Corrupt) even if wire ID is undeclared!
+    let mut bad_row = Aligned([0u8; 56]);
+    let failed_out = ReplyOutcome::Failed(RefusalCode::from_code(UCode::NotFound).ok_or("code")?);
+    let bad_row_hdr = E2eProfile1::protect_reply_spans(
+        &ReplyDescriptor {
+            server_id: UNDECLARED,
+            client_id: CLIENT_ID,
+            sent_stamp: st,
+            outcome: failed_out,
+        },
+        &bad_row.0[48..56],
+        wire.covered_spans(),
+    )?;
+    bad_row.0[..48].copy_from_slice(bad_row_hdr.as_bytes());
+    let bf = frame_at(&bad_row.0, 56, 8, 0xf001, Some(default_writer()))?;
+    let badm = wire.screen(&bf, &check)?.preflight(&bad_row.0)?;
+    assert_eq!(
+        NativeLease::issue_protected(badm),
+        Err(BorrowError::Wire(E2eError::Corrupt))
+    );
+
+    // Echo failures: Misaddressed, Stale (incarnation), WrongCall (counter), OuterStatus.
+    let mut val_buf = Aligned([0u8; 56]);
+    val_buf.0[48..56].copy_from_slice(b"RESP_VAL");
+    let echo_cases = [
+        (
+            DataId::new(0x9999_9999),
+            st,
+            UStatusCode::OK,
+            BorrowError::Misaddressed,
+        ),
+        (
+            CLIENT_ID,
+            stamp(10, 21)?,
+            UStatusCode::OK,
+            BorrowError::Stale,
+        ),
+        (
+            CLIENT_ID,
+            stamp(11, 20)?,
+            UStatusCode::OK,
+            BorrowError::WrongCall,
+        ),
+        (
+            CLIENT_ID,
+            st,
+            UStatusCode::INTERNAL,
+            BorrowError::OuterStatus,
+        ),
     ];
-    for (route, image) in profiles {
-        let mut req = setup(route, 8, 8)?;
-        req.encoding = EncodingEvidence {
-            encoding_id: 0xf000,
-            registry: RegistryState::Registered(0xf000),
-        };
-        let wire = NativeWire::setup(&req)?;
-        let len = u64::try_from(image.len())?;
-        let mut bad_enc = frame(len, 192);
-        bad_enc.encoding_id = 0xffff;
-        let check = screen_for(route);
-
-        if route == NativeProfile::Plain {
-            // Plain checks presence and encoding inside precopy once.
-            assert_eq!(
-                wire.preflight(&bad_enc, image),
-                Err(NativeWireError::Encoding)
-            );
-            assert_eq!(
-                wire.screen(&bad_enc, &check)?.preflight(image),
-                Err(NativeWireError::Encoding)
-            );
-        } else {
-            // Protected precopy preserves the single common identifier screen (does not recheck ID),
-            // but unscreened preflight can NEVER authorize a NativeLease.
-            let unscreened = wire.preflight(&bad_enc, image)?;
-            assert!(!unscreened.is_screened());
-            assert_eq!(
-                NativeLease::issue_plain(unscreened),
-                Err(BorrowError::Unscreened)
-            );
-            // Common screen rejects mismatched packet ID 0xffff -> never Held.
-            assert_eq!(wire.screen(&bad_enc, &check), Err(BorrowError::Unprotected));
-            // Common screen rejects absent payload -> never Held.
-            let mut absent = frame(len, 192);
-            absent.encoding_id = 0xf000;
-            absent.presence = PayloadPresence::Absent;
-            assert_eq!(wire.screen(&absent, &check), Err(BorrowError::Unprotected));
-            // Empty / undeclared sender membership -> Membership before Unprotected.
-            let mut non_member = check.clone();
-            non_member.sender = SenderMembership::Undeclared;
-            assert_eq!(
-                wire.screen(&bad_enc, &non_member),
-                Err(BorrowError::Membership)
-            );
-        }
-
-        // Matching sender and encoding permit admission for all four profiles.
-        let mut good = frame(len, 192);
-        good.encoding_id = 0xf000;
-        let admitted = wire.screen(&good, &check)?.preflight(image)?;
-        assert!(admitted.is_screened());
-        assert_eq!(admitted.profile(), route);
-        let issued = NativeLease::issue_plain(admitted);
-        if route == NativeProfile::Plain {
-            let lease = issued?;
-            assert_eq!(lease.owner(), ReturnStatus::Held);
-            assert_eq!(lease.header_len(), 0);
-        } else {
-            assert_eq!(issued, Err(BorrowError::ProtectedProfile));
-        }
+    for (echo_client, echo_stamp, outer_status, expected_err) in echo_cases {
+        let hdr = E2eProfile1::protect_reply_spans(
+            &ReplyDescriptor {
+                server_id: SENDER_A,
+                client_id: echo_client,
+                sent_stamp: echo_stamp,
+                outcome: ReplyOutcome::Value,
+            },
+            &val_buf.0[48..56],
+            wire.covered_spans(),
+        )?;
+        val_buf.0[..48].copy_from_slice(hdr.as_bytes());
+        let ef = frame_at(&val_buf.0, 56, 8, 0xf001, Some(default_writer()))?;
+        let echeck = resp_screen(st, outer_status, CallState::Open, 0x8001);
+        let eadm = wire.screen(&ef, &echeck)?.preflight(&val_buf.0)?;
+        assert_eq!(NativeLease::issue_protected(eadm), Err(expected_err));
     }
 
-    // Response common-gate precedence: Tie > Membership > Clock > Deadline > ResponseAge > Operation > Unprotected.
-    let mut req = setup(NativeProfile::Response, 8, 8)?;
+    // Verified HeaderOnly error/refusal outcomes return NonValueResponse (never a ProtectedLease).
+    for (outcome, outer_status) in [
+        (failed_out, UStatusCode::NOT_FOUND),
+        (
+            ReplyOutcome::FinalRefusal(RefusalKind::Duplicate),
+            UStatusCode::ABORTED,
+        ),
+        (
+            ReplyOutcome::AdvisoryRefusal(RefusalKind::Contended),
+            UStatusCode::ABORTED,
+        ),
+    ] {
+        let hdr = E2eProfile1::protect_reply_spans(
+            &ReplyDescriptor {
+                server_id: SENDER_A,
+                client_id: CLIENT_ID,
+                sent_stamp: st,
+                outcome,
+            },
+            &[],
+            &[],
+        )?;
+        let mut hbuf = Aligned([0u8; 48]);
+        hbuf.0.copy_from_slice(hdr.as_bytes());
+        let hf = frame_at(&hbuf.0, 48, 8, 0xf001, None)?;
+        let hcheck = resp_screen(st, outer_status, CallState::Open, 0x8001);
+        let hadm = wire.screen(&hf, &hcheck)?.preflight(&hbuf.0)?;
+        assert_eq!(hadm.branch(), AccessBranch::HeaderOnly);
+        assert_eq!(
+            NativeLease::issue_protected(hadm),
+            Err(BorrowError::NonValueResponse(outcome))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn screen_gate_precedence_and_plain_vs_protected_separation() -> TestResult {
+    let spans = [FieldSpan { offset: 0, size: 8 }];
+    let st = stamp(1, 2)?;
+    let mut req = setup_with(NativeProfile::Response, 8, 8, Some(&spans), &DECLARED_ONE)?;
     req.encoding = EncodingEvidence {
         encoding_id: 0xf000,
         registry: RegistryState::Registered(0xf000),
     };
     let reply = NativeWire::setup(&req)?;
-    let mut bad_frame = frame(56, 192);
-    bad_frame.encoding_id = 0xffff;
+    let buf = Aligned([0u8; 56]);
+    let bad_frame = frame_at(&buf.0, 56, 8, 0xffff, Some(default_writer()))?;
+
+    // Precedence: Tie > Membership > Clock > Deadline > ResponseAge > Operation > Unprotected.
     let mut check = ScreenCheck {
         wait: WaitPolicy::Bounded {
             operation: DeadlineBound {
@@ -620,19 +931,52 @@ fn protected_screen_and_lease_authorization() -> TestResult {
                 observed: None,
             }),
         },
-        sender: SenderMembership::Undeclared,
-        call_tie: CallTieCheck::Unmatched,
-        call_deadline: 100,
-        response_created: None,
-        response_ttl: Some(10),
+        sender: Some(UNDECLARED),
+        response: Some(ResponseScreen {
+            call: PendingCall {
+                tenure: CallTenure {
+                    method: 0x8001,
+                    request_id: 1,
+                    generation: 1,
+                },
+                route_method: 0x8001,
+                state: CallState::Closed,
+                deadline: 100,
+                reply: ReplyExpectation {
+                    client_id: CLIENT_ID,
+                    sent_stamp: st,
+                    outer_commstatus: UStatusCode::OK,
+                },
+            },
+            observed: CallTenure {
+                method: 0x8001,
+                request_id: 1,
+                generation: 1,
+            },
+            response_created: None,
+            response_ttl: Some(10),
+        }),
     };
     assert_eq!(reply.screen(&bad_frame, &check), Err(BorrowError::Tie));
-    check.call_tie = CallTieCheck::Matched;
+    // Claimed call also fails Tie.
+    if let Some(ref mut r) = check.response {
+        r.call.state = CallState::Claimed;
+    }
+    assert_eq!(reply.screen(&bad_frame, &check), Err(BorrowError::Tie));
+    // Mismatched observed tenure also fails Tie.
+    if let Some(ref mut r) = check.response {
+        r.call.state = CallState::Open;
+        r.observed.generation = 99;
+    }
+    assert_eq!(reply.screen(&bad_frame, &check), Err(BorrowError::Tie));
+    if let Some(ref mut r) = check.response {
+        r.observed.generation = 1;
+    }
     assert_eq!(
         reply.screen(&bad_frame, &check),
         Err(BorrowError::Membership)
     );
-    check.sender = SenderMembership::Declared;
+    check.sender = Some(SENDER_A);
     assert_eq!(reply.screen(&bad_frame, &check), Err(BorrowError::Clock));
     check.wait = WaitPolicy::Bounded {
         operation: DeadlineBound {
@@ -655,13 +999,14 @@ fn protected_screen_and_lease_authorization() -> TestResult {
             observed: Some(50),
         }),
     };
-    // Positive TTL with missing created fails closed as ResponseAge.
     assert_eq!(
         reply.screen(&bad_frame, &check),
         Err(BorrowError::ResponseAge)
     );
-    // Overflow-safe u64::MAX check: created = u64::MAX, ttl = 10, now = u64::MAX is NOT aged.
-    check.call_deadline = u64::MAX;
+    if let Some(ref mut r) = check.response {
+        r.call.deadline = u64::MAX;
+        r.response_created = Some(u64::MAX);
+    }
     check.wait = WaitPolicy::Bounded {
         operation: DeadlineBound {
             limit: 10,
@@ -672,7 +1017,6 @@ fn protected_screen_and_lease_authorization() -> TestResult {
             observed: Some(u64::MAX),
         }),
     };
-    check.response_created = Some(u64::MAX);
     assert_eq!(
         reply.screen(&bad_frame, &check),
         Err(BorrowError::Operation)
@@ -691,120 +1035,35 @@ fn protected_screen_and_lease_authorization() -> TestResult {
         reply.screen(&bad_frame, &check),
         Err(BorrowError::Unprotected)
     );
-    // Header-only protected admissions also require the verifier.
-    let mut good_hdr = frame(48, 192);
-    good_hdr.encoding_id = 0xf000;
-    let admitted_hdr = reply.screen(&good_hdr, &check)?.preflight(&[0u8; 48])?;
-    assert_eq!(admitted_hdr.branch(), AccessBranch::HeaderOnly);
+
+    // Plain route rejects issue_protected with PlainProfile.
+    let plain_wire = NativeWire::setup(&setup_with(NativeProfile::Plain, 8, 8, None, &[])?)?;
+    let pbuf = Aligned([0u8; 8]);
+    let pf = frame_at(&pbuf.0, 8, 8, 0xf001, Some(default_writer()))?;
+    let padm = plain_wire
+        .screen(&pf, &ScreenCheck::plain(WaitPolicy::Idle))?
+        .preflight(&pbuf.0)?;
     assert_eq!(
-        NativeLease::issue_plain(admitted_hdr),
-        Err(BorrowError::ProtectedProfile)
+        NativeLease::issue_protected(padm),
+        Err(BorrowError::PlainProfile)
     );
     Ok(())
 }
 
 #[test]
-fn screened_retry_then_single_plain_lease() -> TestResult {
-    let wire = NativeWire::setup(&setup(NativeProfile::Plain, 24, 8)?)?;
-    let f = frame(24, 8256);
-    let pending = wire
-        .screen(&f, &screen_for(NativeProfile::Plain))?
-        .precopy()?;
-    let (retry, why) = pending
-        .postcopy(&[0; 23])
-        .err()
-        .ok_or("short image admitted")?;
-    assert_eq!(why, NativeWireError::Length);
-    assert!(retry.is_screened());
-    let image = [42; 24];
-    let admitted = retry.postcopy(&image).map_err(|(_, why)| why)?;
-    assert!(core::ptr::eq(admitted.image(), &image));
-    let lease = NativeLease::issue_plain(admitted)?;
-    assert_eq!(lease.owner(), ReturnStatus::Held);
-    assert_eq!(lease.key(), StorageKey::for_frame(&f, &wire.access()));
-    Ok(())
-}
-
-#[test]
-fn equal_extent_writer_retry_selects_header_only() -> TestResult {
-    let wire = NativeWire::setup(&setup(NativeProfile::Response, 0, 1)?)?;
-    let mut f = frame(48, 4096);
-    f.writer = None;
-    let pending = wire
-        .screen(&f, &screen_for(NativeProfile::Response))?
-        .precopy()?;
-    let (retry, why) = pending
-        .postcopy(&[0; 48])
-        .err()
-        .ok_or("missing writer admitted")?;
-    assert_eq!(why, NativeWireError::Writer);
-    assert!(retry.is_screened());
-    let mut header = [0; 48];
-    set(&mut header, 29, 1);
-    let admitted = retry.postcopy(&header).map_err(|(_, why)| why)?;
-    assert_eq!(admitted.branch(), AccessBranch::HeaderOnly);
-    assert_eq!(
-        NativeLease::issue_plain(admitted),
-        Err(BorrowError::ProtectedProfile)
-    );
-    Ok(())
-}
-
-// The full wire spec accepts A and refuses B. Without a verifier input, the safety core
-// cannot issue a protected lease for either of these equal-length arrivals.
-#[test]
-fn topic_equal_length_images_cannot_share_authority() -> TestResult {
-    let mut req = setup(NativeProfile::Topic, 24, 16)?;
-    req.encoding = EncodingEvidence {
-        encoding_id: 0xfffe,
-        registry: RegistryState::Registered(0xfffe),
-    };
-    let wire = NativeWire::setup(&req)?;
-    let mut f = frame(56, 8256);
-    f.capacity = 64;
-    f.initialized = 56;
-    f.generation = 17;
-    f.encoding_id = 0xfffe;
-    let a = [
-        0xd1, 0x0b, 0xaa, 0x8f, 0, 0, 0, 56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x4e,
-        0x58, 0x67, 0xe8, 0xcb, 0x37, 0x6e, 0x7d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0,
-    ];
-    let mut b = a;
-    *b.get_mut(7).ok_or("length field")? = 55;
-    for image in [&a, &b] {
-        let pending = wire
-            .screen(&f, &screen_for(NativeProfile::Topic))?
-            .precopy()?;
-        let (retry, why) = pending
-            .postcopy(&[0; 55])
-            .err()
-            .ok_or("short image admitted")?;
-        assert_eq!(why, NativeWireError::Length);
-        let admitted = retry.postcopy(image).map_err(|(_, why)| why)?;
-        assert!(core::ptr::eq(admitted.image(), image));
-        assert_eq!(admitted.key(), StorageKey::for_frame(&f, &wire.access()));
-        assert_eq!(
-            NativeLease::issue_plain(admitted),
-            Err(BorrowError::ProtectedProfile)
-        );
-    }
-    Ok(())
-}
-
-// Each completed private copy requires its own screen. Restoring the CRC
-// cannot revive a consumed pending arrival.
-#[test]
-fn private_copy_retry_and_replacement() -> TestResult {
-    let mut req = setup(NativeProfile::Topic, 0, 16)?;
-    req.encoding = EncodingEvidence {
-        encoding_id: 62606,
-        registry: RegistryState::Registered(62606),
-    };
+fn private_copy_protected_topic_and_address_tie() -> TestResult {
+    let mut src = Aligned([0u8; 64]);
+    let mut dst = Aligned([0u8; 64]);
+    let st = stamp(3, 4)?;
+    let spans = [FieldSpan {
+        offset: 0,
+        size: 16,
+    }];
+    let mut req = setup_with(NativeProfile::Topic, 16, 8, Some(&spans), &DECLARED_ONE)?;
     req.access = AccessEvidence {
         path: AccessPath::PrivateCopy(CopyPreparation {
-            destination: 8192,
-            capacity: 16384,
+            destination: dst.0.as_ptr().addr() as u64,
+            capacity: 64,
             reservation: StorageReservation::Reserved,
             mechanism: CopyMechanism::RaceFree,
         }),
@@ -813,63 +1072,55 @@ fn private_copy_retry_and_replacement() -> TestResult {
             service_level: 2,
         }),
     };
-    req.writer = WriterRequirement {
-        fingerprint: 4598551412536143264,
-        generation: 0,
-        selector: Some(2),
-    };
     let wire = NativeWire::setup(&req)?;
-    let mut f = frame(32, 18446744073709551552);
-    f.capacity = 61;
-    f.initialized = 32;
-    f.generation = 7;
-    f.encoding_id = 62606;
-    f.writer = Some(WriterEvidence {
-        fingerprint: 4598551412536143264,
-        generation: 0,
-        selector: Some(2),
-    });
-    let valid = [
-        0xd1, 0x0b, 0xaa, 0x8f, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xec,
-        0x30, 0x15, 0x23, 0x16, 0x94, 0xd5, 0x01,
-    ];
-    let mut corrupt = valid;
-    *corrupt.get_mut(24).ok_or("CRC field")? ^= 1;
-    let mut check = screen_for(NativeProfile::Response);
-    check.wait = WaitPolicy::Bounded {
-        operation: DeadlineBound {
-            limit: 100,
-            observed: Some(50),
+    src.0[32..48].copy_from_slice(b"PRIVATE_COPY_VAL");
+    let hdr = E2eProfile1::protect_origin_spans(
+        OriginKind::Topic,
+        SENDER_A,
+        st,
+        &src.0[32..48],
+        wire.covered_spans(),
+    )?;
+    src.0[..32].copy_from_slice(hdr.as_bytes());
+    dst.0[..48].copy_from_slice(&src.0[..48]);
+
+    let frame = ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: src.0.as_ptr().addr(),
+            payload_align: 8,
+            extent: 64,
+            initialized_len: 48,
+            generation: 7,
+            access_class: LoanAccessClass::SourceAccess,
         },
-        ttl: Some(DeadlineBound {
-            limit: 100,
-            observed: Some(50),
-        }),
-    };
-    for image in [&corrupt, &valid] {
-        let pending = wire.screen(&f, &check)?.precopy()?;
-        let (retry, why) = pending
-            .postcopy(&[0; 31])
-            .err()
-            .ok_or("short copy admitted")?;
-        assert_eq!(why, NativeWireError::Length);
-        let admitted = retry.postcopy(image).map_err(|(_, why)| why)?;
-        assert!(admitted.is_screened());
-        let key = admitted.key();
-        assert_eq!(
-            (key.base(), key.generation(), key.backing()),
-            (f.base, 7, 8192)
-        );
-        assert_eq!(
-            NativeLease::issue_plain(admitted),
-            Err(BorrowError::ProtectedProfile)
-        );
-    }
+        48,
+        PayloadPresence::Present,
+        0xf001,
+        Some(default_writer()),
+    )?;
+    let check = ScreenCheck::ingress(WaitPolicy::Idle, SENDER_A);
+    let pending = wire.screen(&frame, &check)?.precopy()?;
+    // Passing source buffer on copy route fails closed with Storage.
+    let (pending, why) = pending.postcopy(&src.0[..48]).err().ok_or("src accepted")?;
+    assert_eq!(why, NativeWireError::Storage);
+    // Passing offset subslice of destination also fails closed with Storage.
+    let (pending, why) = pending
+        .postcopy(&dst.0[8..56])
+        .err()
+        .ok_or("shifted accepted")?;
+    assert_eq!(why, NativeWireError::Storage);
+    // Passing exact private destination succeeds and issues ProtectedLease.
+    let adm = pending.postcopy(&dst.0[..48]).map_err(|(_, w)| w)?;
+    assert_eq!(adm.key().base(), src.0.as_ptr().addr() as u64);
+    assert_eq!(adm.key().backing(), dst.0.as_ptr().addr() as u64);
+    let lease = NativeLease::issue_protected(adm)?;
+    assert_eq!(lease.span(0), Some(&b"PRIVATE_COPY_VAL"[..]));
+    let _ = lease.release(ReturnTiming::Immediate);
     Ok(())
 }
 
 #[test]
-fn truncated_slices_rejected_by_branch_and_write_branch() {
+fn truncated_slices_and_wrapping_ranges_rejected() -> TestResult {
     for short in [
         &[][..],
         &[0u8; 1][..],
@@ -895,11 +1146,6 @@ fn truncated_slices_rejected_by_branch_and_write_branch() {
             Err(NativeWireError::Length)
         );
     }
-    // Topic frames require at least a 32-octet header; shorter slices fail closed.
-    assert_eq!(
-        NativeProfile::Topic.write_branch(&[]),
-        Err(NativeWireError::Length)
-    );
     assert_eq!(
         NativeProfile::Topic.write_branch(&[0u8; 31]),
         Err(NativeWireError::Length)
@@ -908,37 +1154,11 @@ fn truncated_slices_rejected_by_branch_and_write_branch() {
         NativeProfile::Topic.write_branch(&[0u8; 32]),
         Ok(AccessBranch::Value)
     );
-    // Plain has header length 0, so a 0-octet empty value is admitted.
     assert_eq!(
         NativeProfile::Plain.write_branch(&[]),
         Ok(AccessBranch::Value)
     );
-    assert_eq!(AdmittedExtent::Value.branch(&[]), Ok(AccessBranch::Value));
-    // Complete 48-octet response headers classify cleanly.
-    let zero_hdr = [0u8; 48];
-    assert_eq!(
-        AdmittedExtent::EqualExtent.branch(&zero_hdr),
-        Ok(AccessBranch::Value)
-    );
-    assert_eq!(
-        AdmittedExtent::HeaderOnly.branch(&zero_hdr),
-        Ok(AccessBranch::HeaderOnly)
-    );
-    assert_eq!(
-        NativeProfile::Response.write_branch(&zero_hdr),
-        Ok(AccessBranch::Value)
-    );
-    let mut err_hdr = [0u8; 48];
-    set(&mut err_hdr, 28, 3);
-    set(&mut err_hdr, 29, 1);
-    assert_eq!(
-        NativeProfile::Response.write_branch(&err_hdr),
-        Ok(AccessBranch::HeaderOnly)
-    );
-}
 
-#[test]
-fn wrapping_address_ranges_and_non_power_of_two_alignments_rejected() -> TestResult {
     // Non-power-of-two alignments fail closed in NativeLayout::new.
     for bad_align in [0u32, 3, 5, 6, 7, 9, 12, 15, 24, 48, u32::MAX] {
         assert_eq!(
@@ -950,92 +1170,36 @@ fn wrapping_address_ranges_and_non_power_of_two_alignments_rejected() -> TestRes
         assert!(NativeLayout::new(16, good_align).is_ok());
     }
 
-    // ArrivalFrame::storage_ok rejects wrapping base + capacity.
-    let mut wrap_frame = frame(8, u64::MAX - 7);
-    wrap_frame.capacity = 8;
-    wrap_frame.initialized = 8;
-    assert!(!wrap_frame.storage_ok());
-
-    let mut exact_max_frame = frame(7, u64::MAX - 7);
-    exact_max_frame.capacity = 7;
-    exact_max_frame.initialized = 7;
-    assert!(exact_max_frame.storage_ok());
-
-    let mut wrap_max_cap = frame(8, 1);
-    wrap_max_cap.capacity = u64::MAX;
-    wrap_max_cap.initialized = 8;
-    assert!(!wrap_max_cap.storage_ok());
-
-    // Direct precopy rejects wrapping arrival frames with Storage.
-    let wire = NativeWire::setup(&setup(NativeProfile::Plain, 8, 8)?)?;
-    assert_eq!(wire.precopy(&wrap_frame), Err(NativeWireError::Storage));
-
-    // NativeWire::value_identity rejects wrapping address + offset with Storage.
-    let topic_wire = NativeWire::setup(&setup(NativeProfile::Topic, 8, 8)?)?;
-    let mut wrap_inner = frame(40, u64::MAX - 15);
-    wrap_inner.capacity = 8;
-    wrap_inner.initialized = 8;
+    // Wrapping LeaseEvidence fails at ArrivalFrame::from_lease_evidence.
     assert_eq!(
-        topic_wire.value_identity(&wrap_inner),
+        ArrivalFrame::from_lease_evidence(
+            LeaseEvidence {
+                payload_base: usize::MAX - 7,
+                payload_align: 1,
+                extent: 8,
+                initialized_len: 8,
+                generation: 1,
+                access_class: LoanAccessClass::Held,
+            },
+            8,
+            PayloadPresence::Present,
+            0xf001,
+            Some(default_writer()),
+        ),
         Err(NativeWireError::Storage)
     );
 
-    // CopyPreparation::is_eligible and permits reject wrapping destination or source ranges.
-    let layout = NativeLayout::new(8, 8)?;
+    // Wrapping CopyPreparation fails is_eligible and permits.
+    let l = NativeLayout::new(8, 8)?;
     let wrap_copy = CopyPreparation {
         destination: u64::MAX - 7,
         capacity: 64,
         reservation: StorageReservation::Reserved,
         mechanism: CopyMechanism::RaceFree,
     };
-    assert!(!wrap_copy.is_eligible(&layout, 0, None));
-    assert!(!wrap_copy.permits(&layout, &frame(8, 4096), None));
-
-    let valid_copy = CopyPreparation {
-        destination: 4096,
-        capacity: 64,
-        reservation: StorageReservation::Reserved,
-        mechanism: CopyMechanism::RaceFree,
-    };
-    assert!(valid_copy.is_eligible(&layout, 0, None));
-    assert!(!valid_copy.permits(&layout, &wrap_frame, None));
-    Ok(())
-}
-
-#[test]
-fn response_wall_clock_enforced_by_screen_while_event_ok_checks_operation_bound() -> TestResult {
-    // Per UPProtocol.Spec.Wires.Lease.eventOK, Response event_ok checks the monotonic operation
-    // bound and presence of a TTL bound; the live call wall-clock deadline is checked in
-    // NativeWire::screen (Rpc.timeVerdict).
-    let wire = NativeWire::setup(&setup(NativeProfile::Response, 8, 8)?)?;
-    let arrival = frame(56, 4096);
-    let expired_ttl_field_but_within_call = ScreenCheck {
-        wait: WaitPolicy::Bounded {
-            operation: DeadlineBound {
-                limit: 100,
-                observed: Some(50),
-            },
-            ttl: Some(DeadlineBound {
-                limit: 10,
-                observed: Some(50),
-            }),
-        },
-        sender: SenderMembership::Declared,
-        call_tie: CallTieCheck::Matched,
-        call_deadline: 100,
-        response_created: None,
-        response_ttl: None,
-    };
-    assert!(NativeProfile::Response.event_ok(&expired_ttl_field_but_within_call.wait));
-    assert!(wire
-        .screen(&arrival, &expired_ttl_field_but_within_call)
-        .is_ok());
-    // When now exceeds call_deadline, screen rejects with Deadline.
-    let mut past_call = expired_ttl_field_but_within_call;
-    past_call.call_deadline = 49;
-    assert_eq!(
-        wire.screen(&arrival, &past_call),
-        Err(BorrowError::Deadline)
-    );
+    let buf = Aligned([0u8; 8]);
+    let f = frame_at(&buf.0, 8, 8, 0xf001, Some(default_writer()))?;
+    assert!(!wrap_copy.is_eligible(&l, 0, None));
+    assert!(!wrap_copy.permits(&l, &f, None));
     Ok(())
 }

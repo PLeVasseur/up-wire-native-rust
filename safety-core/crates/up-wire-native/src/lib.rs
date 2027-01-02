@@ -1,22 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Allocation-free agreed-layout native wire core.
 //!
-//! The crate checks a released native layout agreement at setup, admits native arrivals in the
-//! specified pre-copy and post-copy order, issues leases only on screened Plain routes, tracks deadline progress, and
-//! sequences single-use transmit storage. Every public operation refines the live
-//! `UPProtocol.Spec.Wires.{Native,Lease,Profile}` and `UPProtocol.Spec.Profile.Wires.Native`
-//! specifications (`up-spec-lean4` `v0.12.0`).
+//! The crate checks a released native layout agreement and pre-shifted field spans at setup,
+//! builds [`ArrivalFrame`] strictly from [`up_core::LeaseEvidence`], admits native arrivals in
+//! the specified pre-copy and post-copy order with a live storage-address tie, issues Plain
+//! leases via [`NativeLease::issue_plain`] and Profile 1 verified protected leases for Topic,
+//! Request, and Response routes via [`NativeLease::issue_protected`], enforces no application
+//! value view prior to CRC verification, tracks deadline progress, and sequences single-use
+//! transmit storage. Every core operation refines the live
+//! `UPProtocol.Spec.Wires.{Native,Lease,Profile,Rpc}` and `UPProtocol.Spec.Profile.Wires.Native`
+//! specifications (`up-spec-lean4` `v0.12.1`).
 //!
 //! PRODUCTION = NO-GO. SILICON_QUALIFICATION = NO-GO. ASIL-B = NO-GO.
 //! QEMU_EMULATED_ONLY. PRODUCT_QUALIFICATION_PASS = false.
 //!
 //! # Examples
 //!
-//! Screen and admit a protected Topic. A short image fails admission. A complete Topic
-//! still needs Profile 1 verification, so only the separate Plain example can issue a lease.
+//! Screen, admit, and verify a protected Topic with Profile 1 multi-span CRC-64/XZ, and issue a
+//! separate Plain lease:
 //!
 //! ```
+//! use up_core::{LeaseEvidence, LoanAccessClass};
+//! use up_wire_e2e::{DataId, E2eProfile1, Incarnation, OriginKind, SequenceCounter, SequenceStamp};
 //! use up_wire_native::*;
+//!
+//! #[repr(align(8))]
+//! struct Aligned<const N: usize>([u8; N]);
+//!
+//! const SENDER: DataId = DataId::new(0xd10b_aa8f);
+//! const SPANS: [FieldSpan; 1] = [FieldSpan { offset: 0, size: 24 }];
 //!
 //! let mut setup = WireSetup {
 //!     route: NativeProfile::Topic,
@@ -25,7 +37,7 @@
 //!         value: NativeLayout::new(24, 8)?,
 //!         agreement: LayoutAgreement::Matching,
 //!         declaration: DeclarationCheck::Flattened,
-//!         release: ReleaseCheck::Complete,
+//!         spans: Some(&SPANS),
 //!     },
 //!     encoding: EncodingEvidence {
 //!         encoding_id: 0xf001,
@@ -41,53 +53,78 @@
 //!         copy_service: None,
 //!     },
 //!     writer: WriterRequirement { fingerprint: 0xabcd, generation: 7, selector: None },
+//!     declared_senders: &[SENDER],
 //! };
 //! let wire = NativeWire::setup(&setup)?;
 //!
-//! // 32 header octets and a 24-octet value.
-//! let mut frame = ArrivalFrame {
-//!     base: 4096,
-//!     capacity: 64,
-//!     initialized: 56,
+//! // Build a valid 56-octet Topic frame (32-octet Profile 1 header + 24-octet value).
+//! let mut buf = Aligned([0u8; 64]);
+//! let stamp = SequenceStamp::new(SequenceCounter::new(1)?, Incarnation::new(2)?);
+//! let hdr = E2eProfile1::protect_origin_spans(
+//!     OriginKind::Topic,
+//!     SENDER,
+//!     stamp,
+//!     &buf.0[32..56],
+//!     wire.covered_spans(),
+//! )?;
+//! buf.0[..32].copy_from_slice(hdr.as_bytes());
+//! let payload = &buf.0[..56];
+//!
+//! let evidence = LeaseEvidence {
+//!     payload_base: buf.0.as_ptr().addr(),
+//!     payload_align: 8,
+//!     extent: 64,
+//!     initialized_len: 56,
 //!     generation: 1,
-//!     payload_len: 56,
-//!     presence: PayloadPresence::Present,
-//!     exclusion: WriterExclusion::Exclusive,
-//!     encoding_id: 0xf001,
-//!     writer: Some(WriterEvidence { fingerprint: 0xabcd, generation: 7, selector: None }),
+//!     access_class: LoanAccessClass::Held,
 //! };
-//! // Data-ID 0xd10baa8f, length 56, zero stamp and zero value, CRC-64/XZ over
-//! // the first 24 bytes and the 24 value bytes.
-//! let payload = [
-//!     0xd1, 0x0b, 0xaa, 0x8f, 0, 0, 0, 56,
-//!     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-//!     0x4e, 0x58, 0x67, 0xe8, 0xcb, 0x37, 0x6e, 0x7d,
-//!     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-//! ];
-//! assert_eq!(wire.preflight(&frame, &payload[..55]), Err(NativeWireError::Length));
+//! let frame = ArrivalFrame::from_lease_evidence(
+//!     evidence,
+//!     56,
+//!     PayloadPresence::Present,
+//!     0xf001,
+//!     Some(WriterEvidence { fingerprint: 0xabcd, generation: 7, selector: None }),
+//! )?;
+//! assert!(matches!(wire.preflight(&frame, &payload[..55]), Err(NativeWireError::Length)));
 //!
-//! let check = ScreenCheck {
-//!     wait: WaitPolicy::Idle,
-//!     sender: SenderMembership::Declared,
-//!     call_tie: CallTieCheck::Matched,
-//!     call_deadline: 0,
-//!     response_created: None,
-//!     response_ttl: None,
-//! };
-//! let arrival = wire.screen(&frame, &check)?.preflight(&payload)?;
-//! assert_eq!(arrival.image().len(), 56);
-//! assert_eq!(NativeLease::issue_plain(arrival), Err(BorrowError::ProtectedProfile));
+//! let check = ScreenCheck::ingress(WaitPolicy::Idle, SENDER);
+//! let arrival = wire.screen(&frame, &check)?.preflight(payload)?;
+//! assert_eq!(arrival.image_len(), 56);
+//! // Protected arrivals expose no value view prior to Profile 1 CRC verification.
+//! assert!(arrival.plain_image().is_none());
 //!
-//! // A separate Plain route has no header.
+//! let protected = NativeLease::issue_protected(arrival)?;
+//! assert_eq!(protected.owner(), ReturnStatus::Held);
+//! assert_eq!(protected.span(0), Some(&payload[32..56]));
+//! let returned = protected.release(ReturnTiming::Immediate);
+//! assert_eq!(returned.owner(), ReturnStatus::Returned);
+//!
+//! // A separate Plain route has no header and uses `NativeLease::issue_plain`.
 //! setup.route = NativeProfile::Plain;
+//! setup.value_layout.spans = None;
 //! setup.encoding = EncodingEvidence { encoding_id: 0, registry: RegistryState::Unselected };
+//! setup.declared_senders = &[];
 //! let plain = NativeWire::setup(&setup)?;
-//! frame.encoding_id = 0;
-//! frame.payload_len = 24;
-//! frame.initialized = 24;
-//! let admitted = plain.screen(&frame, &check)?.preflight(&[0; 24])?;
+//! let plain_buf = Aligned([0u8; 24]);
+//! let plain_ev = LeaseEvidence {
+//!     payload_base: plain_buf.0.as_ptr().addr(),
+//!     payload_align: 8,
+//!     extent: 24,
+//!     initialized_len: 24,
+//!     generation: 1,
+//!     access_class: LoanAccessClass::Held,
+//! };
+//! let plain_frame = ArrivalFrame::from_lease_evidence(
+//!     plain_ev,
+//!     24,
+//!     PayloadPresence::Present,
+//!     0,
+//!     Some(WriterEvidence { fingerprint: 0xabcd, generation: 7, selector: None }),
+//! )?;
+//! let admitted = plain.screen(&plain_frame, &ScreenCheck::plain(WaitPolicy::Idle))?.preflight(&plain_buf.0)?;
+//! assert_eq!(admitted.plain_image(), Some(plain_buf.0.as_slice()));
 //! let lease = NativeLease::issue_plain(admitted)?;
-//! assert_eq!((lease.owner(), lease.key().base()), (ReturnStatus::Held, 4096));
+//! assert_eq!(lease.owner(), ReturnStatus::Held);
 //! # Ok::<(), Box<dyn core::error::Error>>(())
 //! ```
 #![no_std]
@@ -108,14 +145,15 @@ mod view;
 // Route setup.
 pub use layout::{
     AccessEvidence, DeclarationCheck, EncodingEvidence, ExtentCeiling, LayoutAgreement,
-    LayoutEvidence, NativeWire, NativeWireError, RegistryState, ReleaseCheck, WireSetup,
-    WriterRequirement,
+    LayoutEvidence, NativeWire, NativeWireError, RegistryState, WireSetup, WriterRequirement,
+    MAX_DECLARED_SENDERS, MAX_RELEASED_SPANS,
 };
 // Value layout.
 pub use layout::{FieldSpan, LayoutExtent, NativeLayout, ScalarKind};
 // Arrival admission.
 pub use arrival::{
-    AdmittedArrival, CallTieCheck, PendingArrival, ScreenCheck, ScreenedArrival, SenderMembership,
+    AdmittedArrival, CallState, CallTenure, PendingArrival, PendingCall, ResponseScreen,
+    ScreenCheck, ScreenedArrival,
 };
 pub use profile::{AccessBranch, AdmittedExtent, NativeProfile, VerifiedShape};
 pub use view::{
@@ -127,8 +165,8 @@ pub use copy_plan::{CopyMechanism, CopyPlan, CopyPreparation, CopyService, Stora
 pub use lease::{StagingBuffer, STAGED_HEADER_LEN};
 // Leases and deadlines.
 pub use lease::{
-    BorrowError, DeadlineBound, NativeLease, ReturnStatus, ReturnTiming, StorageKey, WaitPolicy,
-    WaitProgress, WaitSignal,
+    BorrowError, DeadlineBound, NativeLease, ProtectedLease, ReturnStatus, ReturnTiming,
+    StorageKey, WaitPolicy, WaitProgress, WaitSignal,
 };
 // Transmit storage.
 pub use lease::{TransmitError, TransmitPath, TransmitState};

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `#![no_std]` `#![forbid(unsafe_code)]` zero-copy shared-memory composition helpers bridging
-//! `up-wire-native`, `up-core`, and `up-binding-core`.
+//! `up-wire-native`, `up-wire-e2e`, `up-core`, and `up-binding-core`.
 //!
 //! > `PRODUCTION = NO-GO` · `SILICON_QUALIFICATION = NO-GO` · `ASIL-B = NO-GO` ·
 //! > `QEMU_EMULATED_ONLY` · `PRODUCT_QUALIFICATION_PASS = false`
@@ -8,12 +8,17 @@
 //! This standalone diagnostic crate proves zero-copy, zero-heap, zero-`unsafe` composition
 //! between:
 //! * `up-wire-native`: agreed-layout geometry (`NativeLayout`, `FieldSpan`, `ScalarKind`),
-//!   route setup (`WireSetup`, `NativeWire`), pre-admission screening (`ScreenCheck`),
-//!   two-phase admission (`ScreenedArrival`, `PendingArrival`, `AdmittedArrival`),
-//!   move-only Plain leases (`NativeLease`), single-use transmit progression (`TransmitState`),
-//!   and private-copy staging (`CopyPreparation`, `StagingBuffer`, `CopyPlan`).
-//! * `up-core`: allocation-free `UAttributes` / `FrameMeta` / `RxHeader` metadata and TTL
-//!   evaluation, `RouteSetup`, `PowerOfTwoAlign`, `NativeAbiDescriptor`, and `CapacityProfile`.
+//!   route setup with pre-shifted spans (`WireSetup`, `NativeWire`), pre-admission screening
+//!   (`ScreenCheck`, `PendingCall`, `ResponseScreen`), `LeaseEvidence`-backed `ArrivalFrame`,
+//!   two-phase admission (`ScreenedArrival`, `PendingArrival`, `AdmittedArrival`) with live
+//!   storage-address tie, move-only Plain leases (`NativeLease`), Profile 1 verified protected
+//!   leases (`ProtectedLease`), single-use transmit progression (`TransmitState`), and
+//!   private-copy staging (`CopyPreparation`, `StagingBuffer`, `CopyPlan`).
+//! * `up-wire-e2e`: Profile 1 multi-span CRC-64/XZ sealing and verification (`E2eProfile1`,
+//!   `CoveredSpan`, `ReplyDescriptor`, `ReplyOutcome`, `SequenceStamp`).
+//! * `up-core`: allocation-free `UAttributes` / `FrameMeta` / `RxHeader` metadata,
+//!   `LeaseEvidence`, `LoanAccessClass`, TTL evaluation, `RouteSetup`, `PowerOfTwoAlign`,
+//!   `NativeAbiDescriptor`, and `CapacityProfile`.
 //! * `up-binding-core`: wait-free `.bss`-native `SpscSlotPool`, aligned `SlotWrite` / `SlotRead`,
 //!   `TxEnvelope`, `RxPin`, `SlotWriter`, `SeqLockCopy`, `RegionDescriptor`, `FrameLayout`,
 //!   and word-wide volatile drop scrubbing (`ZeroizeOnDrop`, `ScrubRef`).
@@ -30,15 +35,20 @@ use up_core::platform::{
 };
 use up_core::time::{EpochMs, ExpiryStatus};
 use up_core::{
-    EncodingId, FrameMeta, RefusalCode, RouteSetup, UAttributesRef, UStatusCode, WireFormatId,
+    EncodingId, FrameMeta, LeaseEvidence, LoanAccessClass, RefusalCode, RouteSetup, UAttributesRef,
+    UStatusCode, WireFormatId,
+};
+use up_wire_e2e::{
+    CoveredSpan, DataId, E2eError, E2eProfile1, OriginKind, ReplyDescriptor, ReplyOutcome,
+    SequenceStamp,
 };
 use up_wire_native::{
     AccessBranch, AccessEvidence, AccessPath, AdmittedArrival, ArrivalFrame, BorrowError,
-    CallTieCheck, CopyPreparation, DeadlineBound, DeclarationCheck, EncodingEvidence,
-    ExtentCeiling, FieldSpan, LayoutAgreement, LayoutEvidence, NativeLayout, NativeProfile,
-    NativeWire, NativeWireError, PayloadPresence, PeerCompatibility, RegistryState, ReleaseCheck,
-    ScalarKind, ScreenCheck, SenderMembership, SharingMode, TransmitError, WaitPolicy, WireSetup,
-    WriterEvidence, WriterExclusion, WriterRequirement,
+    CopyPreparation, DeadlineBound, DeclarationCheck, EncodingEvidence, ExtentCeiling, FieldSpan,
+    LayoutAgreement, LayoutEvidence, NativeLayout, NativeProfile, NativeWire, NativeWireError,
+    PayloadPresence, PeerCompatibility, ProtectedLease, RegistryState, ResponseScreen, ScalarKind,
+    ScreenCheck, SharingMode, TransmitError, WaitPolicy, WireSetup, WriterEvidence,
+    WriterRequirement,
 };
 
 /// Unified `#![no_std]` error type for cross-crate zero-copy composition checks.
@@ -49,6 +59,8 @@ pub enum InteropError {
     Wire(NativeWireError),
     /// Refusal from `up-wire-native` screening or lease issuance.
     Borrow(BorrowError),
+    /// Refusal from `up-wire-e2e` Profile 1 header sealing or verification.
+    E2e(E2eError),
     /// Refusal from `up-wire-native` transmit progression.
     Transmit(TransmitError),
     /// Nonzero refusal code from `up-core` / `up-binding-core`.
@@ -61,6 +73,8 @@ pub enum InteropError {
     Commit(SettledCommitError),
     /// Admitted arrival selected `AccessBranch::HeaderOnly`, so no Value view exists.
     NotValueBranch,
+    /// Protected arrival has not passed Profile 1 CRC verification, so no value view exists.
+    ProtectedUnverified,
     /// Backing memory address or field offset failed power-of-two alignment.
     MisalignedView,
     /// Field span is empty, non-ordered, or disagrees with scalar width.
@@ -84,12 +98,16 @@ impl fmt::Display for InteropError {
         match self {
             Self::Wire(err) => write!(f, "native wire error: {err}"),
             Self::Borrow(err) => write!(f, "native borrow error: {err}"),
+            Self::E2e(err) => write!(f, "wire e2e error: {err}"),
             Self::Transmit(err) => write!(f, "native transmit error: {err}"),
             Self::Refusal(code) => write!(f, "binding refusal: {code}"),
             Self::Status(code) => write!(f, "core status error: {code}"),
             Self::Attributes(err) => write!(f, "core attributes error: {err}"),
             Self::Commit(err) => write!(f, "envelope commit error: {err}"),
             Self::NotValueBranch => f.write_str("arrival selected header-only branch"),
+            Self::ProtectedUnverified => {
+                f.write_str("protected arrival exposes no value view before Profile 1 CRC")
+            }
             Self::MisalignedView => f.write_str("zero-copy view or field failed alignment"),
             Self::InvalidFieldSpan => f.write_str("invalid or unordered field span"),
             Self::OutOfBounds => f.write_str("field or buffer access out of bounds"),
@@ -115,6 +133,12 @@ impl From<NativeWireError> for InteropError {
 impl From<BorrowError> for InteropError {
     fn from(err: BorrowError) -> Self {
         Self::Borrow(err)
+    }
+}
+
+impl From<E2eError> for InteropError {
+    fn from(err: E2eError) -> Self {
+        Self::E2e(err)
     }
 }
 
@@ -158,7 +182,7 @@ impl From<SettledCommitError> for InteropError {
 /// * `[16..18)`: `steering_angle_mdeg: i16` (`ScalarKind::I16`)
 /// * `[18..19)`: `gear: u8` (`ScalarKind::U8`)
 /// * `[19..20)`: `status_flags: u8` (`ScalarKind::U8`)
-/// * `[20..24)`: reserved padding (always zero-initialized, excluded from `RELEASED_SPANS`)
+/// * `[20..24)`: reserved padding (excluded from `RELEASED_SPANS`)
 /// * `[24..32)`: `odometer_mm: u64` (`ScalarKind::U64`)
 #[must_use]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -192,6 +216,12 @@ impl TelemetryRecord {
     pub const ENCODING_PLAIN: u16 = 0;
     /// Protected private-use encoding identifier (`0xf000..=0xfffe`).
     pub const ENCODING_PROTECTED: u16 = 0xf001;
+    /// Declared Profile 1 sender / server Data-ID for protected composition tests.
+    pub const SENDER_ID: DataId = DataId::new(0xd10b_aa8f);
+    /// Client Data-ID echoed in protected RPC Response headers.
+    pub const CLIENT_ID: DataId = DataId::new(0x0011_2233);
+    /// Single-element declared sender table.
+    pub const DECLARED_SENDERS: [DataId; 1] = [Self::SENDER_ID];
 
     /// Field span for `timestamp_ns` (`[0..8)`).
     pub const SPAN_TIMESTAMP: FieldSpan = FieldSpan {
@@ -311,7 +341,7 @@ impl TelemetryRecord {
         Ok(Self::SIZE_BYTES)
     }
 
-    /// Read all fields in place from a validated zero-copy [`NativeView`].
+    /// Read all fields in place from a validated zero-copy Plain [`NativeView`].
     ///
     /// # Errors
     /// Returns [`InteropError`] if span ordering, alignment, or field bounds fail.
@@ -327,6 +357,46 @@ impl TelemetryRecord {
             odometer_mm: view.read_u64_le(Self::SPAN_ODOMETER)?,
         })
     }
+
+    /// Read all fields in place from a Profile 1 CRC-verified [`ProtectedLease`], touching ONLY
+    /// the verified span slices `[0..20)` and `[24..32)` and ignoring padding `[20..24)`.
+    ///
+    /// # Errors
+    /// Returns [`InteropError::InvalidFieldSpan`] or [`InteropError::OutOfBounds`] if the lease's
+    /// verified spans do not match [`Self::RELEASED_SPANS`].
+    pub fn decode_protected_lease(lease: &ProtectedLease<'_, '_>) -> Result<Self, InteropError> {
+        let s0 = lease.span(0).ok_or(InteropError::InvalidFieldSpan)?;
+        let s1 = lease.span(1).ok_or(InteropError::InvalidFieldSpan)?;
+        if s0.len() != 20 || s1.len() != 8 || lease.span(2).is_some() {
+            return Err(InteropError::InvalidFieldSpan);
+        }
+        Ok(Self {
+            timestamp_ns: read_u64_le_slice(s0.get(0..8).ok_or(InteropError::OutOfBounds)?)?,
+            speed_mm_s: read_i32_le_slice(s0.get(8..12).ok_or(InteropError::OutOfBounds)?)?,
+            yaw_rate_mrad_s: read_i32_le_slice(s0.get(12..16).ok_or(InteropError::OutOfBounds)?)?,
+            steering_angle_mdeg: read_i16_le_slice(
+                s0.get(16..18).ok_or(InteropError::OutOfBounds)?,
+            )?,
+            gear: s0.get(18).copied().ok_or(InteropError::OutOfBounds)?,
+            status_flags: s0.get(19).copied().ok_or(InteropError::OutOfBounds)?,
+            odometer_mm: read_u64_le_slice(s1)?,
+        })
+    }
+}
+
+fn read_i16_le_slice(bytes: &[u8]) -> Result<i16, InteropError> {
+    let arr = <[u8; 2]>::try_from(bytes).map_err(|_| InteropError::InvalidFieldSpan)?;
+    Ok(i16::from_le_bytes(arr))
+}
+
+fn read_i32_le_slice(bytes: &[u8]) -> Result<i32, InteropError> {
+    let arr = <[u8; 4]>::try_from(bytes).map_err(|_| InteropError::InvalidFieldSpan)?;
+    Ok(i32::from_le_bytes(arr))
+}
+
+fn read_u64_le_slice(bytes: &[u8]) -> Result<u64, InteropError> {
+    let arr = <[u8; 8]>::try_from(bytes).map_err(|_| InteropError::InvalidFieldSpan)?;
+    Ok(u64::from_le_bytes(arr))
 }
 
 fn write_slice(dst: &mut [u8], offset: usize, src: &[u8]) -> Result<(), InteropError> {
@@ -338,11 +408,12 @@ fn write_slice(dst: &mut [u8], offset: usize, src: &[u8]) -> Result<(), InteropE
     Ok(())
 }
 
-/// Zero-copy immutable view over an admitted `up-wire-native` arrival image residing directly in
-/// shared-memory slot backing (`SlotRead` or `RxPin`).
+/// Zero-copy immutable view over an admitted Plain `up-wire-native` arrival image residing
+/// directly in shared-memory slot backing (`SlotRead` or `RxPin`).
 ///
-/// Enforces `AccessBranch::Value`, exact outer extent matching, runtime `A`-alignment of the
-/// inner value pointer, and checked aligned field slicing without copying payload bytes.
+/// Enforces `AccessBranch::Value`, Plain-only admission (protected arrivals cannot be viewed
+/// prior to Profile 1 CRC verification), exact outer extent matching, runtime `A`-alignment of
+/// the inner value pointer, and checked aligned field slicing without copying payload bytes.
 #[must_use]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct NativeView<'a> {
@@ -354,22 +425,26 @@ pub struct NativeView<'a> {
 }
 
 impl<'a> NativeView<'a> {
-    /// Borrow a zero-copy agreed-layout view directly from an [`AdmittedArrival`].
+    /// Borrow a zero-copy agreed-layout view directly from a Plain [`AdmittedArrival`].
     ///
     /// # Errors
     /// * [`InteropError::NotValueBranch`] if `arrival.branch()` is `HeaderOnly`.
-    /// * [`InteropError::LengthMismatch`] if `arrival.image().len()` disagrees with the agreed
+    /// * [`InteropError::ProtectedUnverified`] if `arrival` is on a protected profile (`Topic`,
+    ///   `Request`, or `Response`) where value bytes may only be read via [`ProtectedLease`].
+    /// * [`InteropError::LengthMismatch`] if the admitted image length disagrees with the agreed
     ///   outer extent `E`.
     /// * [`InteropError::MisalignedView`] if the runtime address of the value slice is not
     ///   aligned to `arrival.layout().alignment()`.
-    pub fn from_admitted(arrival: &AdmittedArrival<'a>) -> Result<Self, InteropError> {
+    pub fn from_admitted(arrival: &AdmittedArrival<'_, 'a>) -> Result<Self, InteropError> {
         if arrival.branch() != AccessBranch::Value {
             return Err(InteropError::NotValueBranch);
         }
+        let image = arrival
+            .plain_image()
+            .ok_or(InteropError::ProtectedUnverified)?;
         let layout = arrival.layout();
         let header_len = arrival.header_len();
         let extent = layout.extent(header_len);
-        let image = arrival.image();
         if usize_to_u64(image.len()) != extent.outer_len() {
             return Err(InteropError::LengthMismatch);
         }
@@ -393,7 +468,7 @@ impl<'a> NativeView<'a> {
         })
     }
 
-    /// Borrow the leading wire header bytes (`0`, `32`, or `48` octets).
+    /// Borrow the leading wire header bytes (`0` octets for Plain).
     #[must_use]
     pub const fn header_bytes(&self) -> &'a [u8] {
         self.header
@@ -534,8 +609,7 @@ impl<'a> NativeView<'a> {
     /// Propagates [`Self::scalar_bytes`] validation errors.
     pub fn read_i16_le(&self, span: FieldSpan) -> Result<i16, InteropError> {
         let bytes = self.scalar_bytes(span, ScalarKind::I16)?;
-        let arr = <[u8; 2]>::try_from(bytes).map_err(|_| InteropError::InvalidFieldSpan)?;
-        Ok(i16::from_le_bytes(arr))
+        read_i16_le_slice(bytes)
     }
 
     /// Read a little-endian `i32` field directly from the slot value bytes.
@@ -544,8 +618,7 @@ impl<'a> NativeView<'a> {
     /// Propagates [`Self::scalar_bytes`] validation errors.
     pub fn read_i32_le(&self, span: FieldSpan) -> Result<i32, InteropError> {
         let bytes = self.scalar_bytes(span, ScalarKind::I32)?;
-        let arr = <[u8; 4]>::try_from(bytes).map_err(|_| InteropError::InvalidFieldSpan)?;
-        Ok(i32::from_le_bytes(arr))
+        read_i32_le_slice(bytes)
     }
 
     /// Read a little-endian `u64` field directly from the slot value bytes.
@@ -554,17 +627,19 @@ impl<'a> NativeView<'a> {
     /// Propagates [`Self::scalar_bytes`] validation errors.
     pub fn read_u64_le(&self, span: FieldSpan) -> Result<u64, InteropError> {
         let bytes = self.scalar_bytes(span, ScalarKind::U64)?;
-        let arr = <[u8; 8]>::try_from(bytes).map_err(|_| InteropError::InvalidFieldSpan)?;
-        Ok(u64::from_le_bytes(arr))
+        read_u64_le_slice(bytes)
     }
 }
 
-/// Build a direct shared-loan [`WireSetup`] for `profile`, `layout`, and `encoding_id`.
-pub fn direct_wire_setup(
+/// Build a direct shared-loan [`WireSetup`] for `profile`, `layout`, `encoding_id`, `spans`,
+/// and `declared_senders`.
+pub fn direct_wire_setup<'s>(
     profile: NativeProfile,
     layout: NativeLayout,
     encoding_id: u16,
-) -> WireSetup {
+    spans: Option<&'s [FieldSpan]>,
+    declared_senders: &'s [DataId],
+) -> WireSetup<'s> {
     let registry = match profile {
         NativeProfile::Plain => RegistryState::Unselected,
         NativeProfile::Topic | NativeProfile::Request | NativeProfile::Response => {
@@ -578,7 +653,7 @@ pub fn direct_wire_setup(
             value: layout,
             agreement: LayoutAgreement::Matching,
             declaration: DeclarationCheck::Flattened,
-            release: ReleaseCheck::Complete,
+            spans,
         },
         encoding: EncodingEvidence {
             encoding_id,
@@ -598,17 +673,20 @@ pub fn direct_wire_setup(
             generation: TelemetryRecord::GENERATION,
             selector: None,
         },
+        declared_senders,
     }
 }
 
 /// Build a private-copy [`WireSetup`] for an untrusted/atomic snapshot path (`CopyPreparation`).
-pub fn private_copy_wire_setup(
+pub fn private_copy_wire_setup<'s>(
     profile: NativeProfile,
     layout: NativeLayout,
     encoding_id: u16,
+    spans: Option<&'s [FieldSpan]>,
+    declared_senders: &'s [DataId],
     copy_prep: CopyPreparation,
-) -> WireSetup {
-    let mut setup = direct_wire_setup(profile, layout, encoding_id);
+) -> WireSetup<'s> {
+    let mut setup = direct_wire_setup(profile, layout, encoding_id, spans, declared_senders);
     setup.access = AccessEvidence {
         path: AccessPath::PrivateCopy(copy_prep),
         copy_service: None,
@@ -616,30 +694,39 @@ pub fn private_copy_wire_setup(
     setup
 }
 
-/// Construct a truthful [`ArrivalFrame`] describing an exclusively held received slot slice
-/// (`SlotRead` or `RxPin::payload`) for `up-wire-native` admission.
+/// Construct a truthful [`ArrivalFrame`] from `up-core` [`LeaseEvidence`] describing an
+/// exclusively held received slot slice (`SlotRead` or `RxPin::payload`).
+///
+/// # Errors
+/// Propagates [`NativeWireError::Storage`] or [`InteropError::OutOfBounds`] on invalid evidence.
 pub fn slot_arrival_frame(
     slot_bytes: &[u8],
     slot_capacity: usize,
+    payload_align: u32,
     generation: u64,
     encoding_id: u16,
-) -> ArrivalFrame {
+) -> Result<ArrivalFrame, InteropError> {
+    let extent = usize_to_u32(slot_capacity).ok_or(InteropError::OutOfBounds)?;
+    let initialized_len = usize_to_u32(slot_bytes.len()).ok_or(InteropError::OutOfBounds)?;
     let payload_len = usize_to_u64(slot_bytes.len());
-    ArrivalFrame {
-        base: usize_to_u64(slot_bytes.as_ptr().addr()),
-        capacity: usize_to_u64(slot_capacity),
-        initialized: payload_len,
-        generation,
+    Ok(ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: slot_bytes.as_ptr().addr(),
+            payload_align,
+            extent,
+            initialized_len,
+            generation,
+            access_class: LoanAccessClass::Held,
+        },
         payload_len,
-        presence: PayloadPresence::Present,
-        exclusion: WriterExclusion::Exclusive,
+        PayloadPresence::Present,
         encoding_id,
-        writer: Some(WriterEvidence {
+        Some(WriterEvidence {
             fingerprint: TelemetryRecord::FINGERPRINT,
             generation: TelemetryRecord::GENERATION,
             selector: None,
         }),
-    }
+    )?)
 }
 
 /// Build a validated `up-core` [`FrameMeta`] paired with a native wire payload length and encoding.
@@ -668,9 +755,8 @@ pub fn screen_from_rx_header(
     wall_now: EpochMs,
     op_observed: Option<u64>,
     op_limit: u64,
-    sender: SenderMembership,
-    call_tie: CallTieCheck,
-    call_deadline: u64,
+    sender: Option<DataId>,
+    mut response: Option<ResponseScreen>,
 ) -> Result<ScreenCheck, InteropError> {
     let ttl_bound = match header.expiry_status_at(wall_now) {
         ExpiryStatus::Expired => return Err(InteropError::TtlExpired),
@@ -688,6 +774,10 @@ pub fn screen_from_rx_header(
         .and_then(|id| id.created_at())
         .map(EpochMs::as_millis);
     let response_ttl = header.ttl_ms().map(|ttl| u64::from(ttl.as_millis()));
+    if let Some(ref mut resp) = response {
+        resp.response_created = response_created;
+        resp.response_ttl = response_ttl;
+    }
     Ok(ScreenCheck {
         wait: WaitPolicy::Bounded {
             operation: DeadlineBound {
@@ -697,52 +787,69 @@ pub fn screen_from_rx_header(
             ttl: ttl_bound,
         },
         sender,
-        call_tie,
-        call_deadline,
-        response_created,
-        response_ttl,
+        response,
     })
 }
 
-/// Write a well-formed protected wire header (`32 B` Topic or `48 B` Request/Response) directly
-/// into the leading header octets of a transmit slot.
-///
-/// Sets big-endian `Length` at `[4..8)` and, for `48 B` method headers, `kind` at `[28]`,
-/// `result` at `[29]`, big-endian `status` at `[30..32)`, `refusal` at `[32]`, and zeroed
-/// reserved bytes `[33..40)`.
+/// Seal a Profile 1 CRC-64/XZ header (`32 B` Topic or `48 B` Request/Response) directly into
+/// `hdr` over the post-header `body` and pre-shifted `covered_spans`.
 ///
 /// # Errors
-/// Returns [`InteropError::TruncatedHeader`] if `buf` is shorter than `profile.header_len()`.
-pub fn write_protected_header(
-    buf: &mut [u8],
+/// Returns [`InteropError::TruncatedHeader`] or [`InteropError::E2e`] on invalid arguments.
+#[allow(clippy::too_many_arguments)]
+pub fn seal_protected_header(
+    hdr: &mut [u8],
+    body: &[u8],
     profile: NativeProfile,
-    outer_len: u32,
-    result: u8,
-    status: u16,
-    refusal: u8,
+    covered_spans: &[CoveredSpan],
+    sender: DataId,
+    client: DataId,
+    stamp: SequenceStamp,
+    outcome: ReplyOutcome,
 ) -> Result<(), InteropError> {
     let hdr_len = u32_to_usize(profile.header_len());
-    let hdr = buf
+    let dst = hdr
         .get_mut(..hdr_len)
         .ok_or(InteropError::TruncatedHeader)?;
-    hdr.fill(0);
-    if hdr_len == 0 {
-        return Ok(());
+    match profile {
+        NativeProfile::Plain => Ok(()),
+        NativeProfile::Topic => {
+            let sealed = E2eProfile1::protect_origin_spans(
+                OriginKind::Topic,
+                sender,
+                stamp,
+                body,
+                covered_spans,
+            )?;
+            dst.copy_from_slice(sealed.as_bytes());
+            Ok(())
+        }
+        NativeProfile::Request => {
+            let sealed = E2eProfile1::protect_origin_spans(
+                OriginKind::Request,
+                sender,
+                stamp,
+                body,
+                covered_spans,
+            )?;
+            dst.copy_from_slice(sealed.as_bytes());
+            Ok(())
+        }
+        NativeProfile::Response => {
+            let sealed = E2eProfile1::protect_reply_spans(
+                &ReplyDescriptor {
+                    server_id: sender,
+                    client_id: client,
+                    sent_stamp: stamp,
+                    outcome,
+                },
+                body,
+                covered_spans,
+            )?;
+            dst.copy_from_slice(sealed.as_bytes());
+            Ok(())
+        }
     }
-    // Data-ID sentinel + big-endian outer `Length` at `[4..8)`.
-    write_slice(hdr, 0, &[0xd1, 0x0b, 0xaa, 0x8f])?;
-    write_slice(hdr, 4, &outer_len.to_be_bytes())?;
-    if hdr_len == 48 {
-        let kind: u8 = match profile {
-            NativeProfile::Request => 2,
-            NativeProfile::Response => 3,
-            NativeProfile::Plain | NativeProfile::Topic => 0,
-        };
-        write_slice(hdr, 28, &[kind, result])?;
-        write_slice(hdr, 30, &status.to_be_bytes())?;
-        write_slice(hdr, 32, &[refusal])?;
-    }
-    Ok(())
 }
 
 /// Verify strict zero-copy pointer identity: `subslice` starts at exact address
@@ -851,22 +958,26 @@ pub fn verify_frame_layout_agrees(
     if !align.sum_is_aligned_u64(usize_to_u64(payload_addr), 0) {
         return Err(InteropError::MisalignedView);
     }
+    let outer_u32 = usize_to_u32(outer_usize).ok_or(InteropError::OutOfBounds)?;
     // Verify `NativeWire::value_identity` agrees on the exact computed runtime payload address.
-    let probe_frame = ArrivalFrame {
-        base: usize_to_u64(payload_addr),
-        capacity: usize_to_u64(outer_usize),
-        initialized: usize_to_u64(outer_usize),
-        generation: 1,
-        payload_len: usize_to_u64(outer_usize),
-        presence: PayloadPresence::Present,
-        exclusion: WriterExclusion::Exclusive,
-        encoding_id: wire.encoding_id(),
-        writer: Some(WriterEvidence {
+    let probe_frame = ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: payload_addr,
+            payload_align: wire.layout().alignment(),
+            extent: outer_u32,
+            initialized_len: outer_u32,
+            generation: 1,
+            access_class: LoanAccessClass::Held,
+        },
+        usize_to_u64(outer_usize),
+        PayloadPresence::Present,
+        wire.encoding_id(),
+        Some(WriterEvidence {
             fingerprint: TelemetryRecord::FINGERPRINT,
             generation: TelemetryRecord::GENERATION,
             selector: None,
         }),
-    };
+    )?;
     wire.value_identity(&probe_frame)?;
     Ok(verified)
 }

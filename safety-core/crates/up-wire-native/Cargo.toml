@@ -8,6 +8,11 @@ license = "Apache-2.0"
 description = "Allocation-free agreed-layout native wire, lease lifecycle and copy-plan core"
 publish = false
 
+# One-way edges into the first-party safety cores (`up-core` and `up-wire-e2e`).
+[dependencies]
+up-core = { git = "https://github.com/PLeVasseur/up-rust", rev = "bb83306bd2089fb8ff48e148bd70430c6261e800", default-features = false }
+up-wire-e2e = { git = "https://github.com/PLeVasseur/up-wire-e2e-rust", rev = "18767ce457f27a75079734187085900c7ac59299", default-features = false }
+
 # Keep every lint in this file. `stage_offline_deps.py` vendors the crate
 # directory on its own and rejects manifests that inherit from a parent.
 [lints.rust]
@@ -66,6 +71,12 @@ manual_range_contains = "allow"
 manual_unwrap_or = "allow"
 manual_unwrap_or_default = "allow"
 match_like_matches_macro = "allow"
+
+# Charon reads these tables. `include` translates the `up-core` and `up-wire-e2e`
+# items this crate calls together with their bodies so proofs reason directly over
+# the pinned safety-core implementations.
+[package.metadata.charon]
+include = ["up_core", "up_wire_e2e"]
 
 # Charon reads `flags`. The keys `rustflags` and `args` are silently ignored,
 # which pulls `core::fmt` into the extracted model.

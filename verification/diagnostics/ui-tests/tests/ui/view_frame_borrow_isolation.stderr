@@ -1,56 +1,55 @@
 error[E0597]: `wire` does not live long enough
-  --> tests/ui/view_frame_borrow_isolation.rs:74:9
+  --> tests/ui/view_frame_borrow_isolation.rs:73:9
    |
-72 |     let escaped = {
+71 |     let escaped = {
    |         ------- borrow later stored here
-73 |         let wire = make_plain_wire();
+72 |         let wire = make_plain_wire();
    |             ---- binding `wire` declared here
-74 |         wire.screen(frame, &check).unwrap()
+73 |         wire.screen(frame, &check).unwrap()
    |         ^^^^ borrowed value does not live long enough
-75 |     };
+74 |     };
    |     - `wire` dropped here while still borrowed
 
 error[E0597]: `frame` does not live long enough
-  --> tests/ui/view_frame_borrow_isolation.rs:83:21
+  --> tests/ui/view_frame_borrow_isolation.rs:82:21
    |
-81 |     let escaped = {
+80 |     let escaped = {
    |         ------- borrow later stored here
-82 |         let frame = make_frame();
+81 |         let frame = make_frame();
    |             ----- binding `frame` declared here
-83 |         wire.screen(&frame, &check).unwrap()
+82 |         wire.screen(&frame, &check).unwrap()
    |                     ^^^^^^ borrowed value does not live long enough
-84 |     };
+83 |     };
    |     - `frame` dropped here while still borrowed
 
-error[E0506]: cannot assign to `frame.payload_len` because it is borrowed
-  --> tests/ui/view_frame_borrow_isolation.rs:92:5
+error[E0506]: cannot assign to `frame` because it is borrowed
+  --> tests/ui/view_frame_borrow_isolation.rs:91:5
    |
-91 |     let screened = wire.screen(&frame, &check).unwrap();
-   |                                ------ `frame.payload_len` is borrowed here
-92 |     frame.payload_len = 0;
-   |     ^^^^^^^^^^^^^^^^^^^^^ `frame.payload_len` is assigned to here but it was already borrowed
-93 |     frame.encoding_id = 0xf001;
-94 |     let _ = screened.precopy();
+90 |     let screened = wire.screen(&frame, &check).unwrap();
+   |                                ------ `frame` is borrowed here
+91 |     frame = make_frame();
+   |     ^^^^^^^^^^^^^^^^^^^^ `frame` is assigned to here but it was already borrowed
+92 |     let _ = screened.precopy();
    |             -------- borrow later used here
 
 error[E0597]: `frame` does not live long enough
-   --> tests/ui/view_frame_borrow_isolation.rs:101:22
+   --> tests/ui/view_frame_borrow_isolation.rs:99:22
     |
- 99 |     let escaped = {
+ 97 |     let escaped = {
     |         ------- borrow later stored here
-100 |         let frame = make_frame();
+ 98 |         let frame = make_frame();
     |             ----- binding `frame` declared here
-101 |         wire.precopy(&frame).unwrap()
+ 99 |         wire.precopy(&frame).unwrap()
     |                      ^^^^^^ borrowed value does not live long enough
-102 |     };
+100 |     };
     |     - `frame` dropped here while still borrowed
 
-error[E0506]: cannot assign to `frame.base` because it is borrowed
-   --> tests/ui/view_frame_borrow_isolation.rs:109:5
+error[E0506]: cannot assign to `frame` because it is borrowed
+   --> tests/ui/view_frame_borrow_isolation.rs:107:5
     |
-108 |     let pending = wire.precopy(&frame).unwrap();
-    |                                ------ `frame.base` is borrowed here
-109 |     frame.base = 0;
-    |     ^^^^^^^^^^^^^^ `frame.base` is assigned to here but it was already borrowed
-110 |     let _ = pending.postcopy(&[0u8; 24]);
+106 |     let pending = wire.precopy(&frame).unwrap();
+    |                                ------ `frame` is borrowed here
+107 |     frame = make_frame();
+    |     ^^^^^^^^^^^^^^^^^^^^ `frame` is assigned to here but it was already borrowed
+108 |     let _ = pending.postcopy(&[0u8; 24]);
     |             ------- borrow later used here

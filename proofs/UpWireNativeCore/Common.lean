@@ -62,6 +62,41 @@ def octA {n : Usize} (a : Array U8 n) : Bytes := a.val.map UScalar.bv
 theorem oct_to_slice {n : Usize} (a : Array U8 n) : oct (Array.to_slice a) = octA a := by
   simp [oct, octA, Array.to_slice]
 
+theorem oct_take (f : Slice U8) (n : Nat) (_h : n ≤ f.val.length) :
+    oct (Slice.from (f.val.slice 0 n) (by have := f.property; simp [List.slice])) = (oct f).take n := by
+  simp [oct, List.slice, List.map_take]
+
+theorem oct_drop (f : Slice U8) (i : Usize) : oct (f.drop i) = (oct f).drop i.val := by
+  simp [oct, Slice.drop, List.map_drop]
+
+theorem oct_len (s : Slice U8) : (oct s).length = s.val.length := by simp [oct]
+
+theorem slice_len_le_max {α} (s : Slice α) : s.val.length ≤ Usize.max := s.length_ineq
+
+theorem usize_max_ge : 4294967295 ≤ Usize.max := by
+  simp only [Usize.max, Usize.numBits]
+  cases System.Platform.numBits_eq <;> simp [*]
+
+theorem bne_true_val {ty : UScalarTy} (a c : UScalar ty) : (a != c) = true ↔ a.val ≠ c.val := by
+  rw [bne_iff_ne]; constructor
+  · intro h e; exact h ((UScalar.eq_equiv _ _).mpr e)
+  · intro h e; exact h (congrArg UScalar.val e)
+
+theorem shr_and_one_eq_one (x i : Nat) : ((x >>> i) &&& 1 = 1) ↔ x.testBit i = true := by
+  rw [Nat.testBit, Nat.and_comm 1, Nat.and_one_is_mod]
+  have hmod : (x >>> i) % 2 = 0 ∨ (x >>> i) % 2 = 1 := by omega
+  rcases hmod with h | h <;> simp [h]
+
+theorem list_set_opt_none {α} : ∀ (l : List α) (i : Nat), l.set_opt i none = l
+  | [], _ => by simp
+  | _ :: xs, 0 => by simp
+  | _ :: xs, i + 1 => by simp [List.set_opt, list_set_opt_none xs i]
+
+theorem list_set_opt_some {α} : ∀ (l : List α) (i : Nat) (y : α), l.set_opt i (some y) = l.set i y
+  | [], _, _ => by simp
+  | _ :: xs, 0, _ => by simp
+  | _ :: xs, i + 1, y => by simp [List.set_opt, list_set_opt_some xs i y]
+
 /-! ## Scalar lemmas and lossless conversion helpers -/
 
 theorem sat_add_val {ty : UScalarTy} (x y : UScalar ty) :
@@ -117,6 +152,105 @@ theorem usize_to_u64_eq (x : Usize) :
 theorem usize_to_u64_spec (x : Usize) :
     ∃ r, layout.usize_to_u64 x = ok r ∧ r.val = x.val :=
   ⟨UScalar.cast UScalarTy.U64 x, rfl, cast_u64_usize x⟩
+
+@[simp] theorem cast_usize_u32 (x : U32) : (UScalar.cast UScalarTy.Usize x).val = x.val := by
+  have hx : x.val < 2 ^ 32 := by have := x.hBounds; simpa using this
+  have hge : 2 ^ 32 ≤ 2 ^ UScalarTy.Usize.numBits := by
+    simp only [UScalarTy.numBits]
+    cases System.Platform.numBits_eq <;> simp [*]
+  exact cast_val_of_lt _ _ (by omega)
+
+theorem u32_to_usize_eq (x : U32) :
+    layout.u32_to_usize x = ok (UScalar.cast UScalarTy.Usize x) := rfl
+
+theorem u32_to_usize_spec (x : U32) :
+    ∃ r, layout.u32_to_usize x = ok r ∧ r.val = x.val :=
+  ⟨UScalar.cast UScalarTy.Usize x, rfl, cast_usize_u32 x⟩
+
+theorem u64_to_u32_checked_spec (n : U64) :
+    ∃ r, layout.u64_to_u32_checked n = ok r ∧
+      match r with
+      | some v => v.val = n.val ∧ n.val < 2 ^ 32
+      | none => 2 ^ 32 ≤ n.val := by
+  unfold layout.u64_to_u32_checked
+  by_cases h : n > 4294967295#u64
+  · simp only [h, ↓reduceIte]
+    refine ⟨none, rfl, ?_⟩
+    have : 4294967295 < n.val := by simpa using h
+    omega
+  · have h' : n.val ≤ 4294967295 := by simpa using h
+    simp only [h, ↓reduceIte]
+    set a := core.num.U64.to_le_bytes n with ha
+    have hlen : a.val.length = 8 := by
+      rw [ha]; simp [core.num.U64.to_le_bytes, BitVec.toLEBytes_length]
+    have h0 : Array.index_usize a 0#usize = ok (a.val[0]'(by omega)) := by
+      obtain ⟨r, hr, hval⟩ := ok_of_spec (Array.index_usize_spec a 0#usize (by simp [hlen]))
+      rw [hr, hval]; rfl
+    have h1 : Array.index_usize a 1#usize = ok (a.val[1]'(by omega)) := by
+      obtain ⟨r, hr, hval⟩ := ok_of_spec (Array.index_usize_spec a 1#usize (by simp [hlen]))
+      rw [hr, hval]; rfl
+    have h2 : Array.index_usize a 2#usize = ok (a.val[2]'(by omega)) := by
+      obtain ⟨r, hr, hval⟩ := ok_of_spec (Array.index_usize_spec a 2#usize (by simp [hlen]))
+      rw [hr, hval]; rfl
+    have h3 : Array.index_usize a 3#usize = ok (a.val[3]'(by omega)) := by
+      obtain ⟨r, hr, hval⟩ := ok_of_spec (Array.index_usize_spec a 3#usize (by simp [hlen]))
+      rw [hr, hval]; rfl
+    set res := core.num.U32.from_le_bytes (Array.make 4#usize [
+      a.val[0]'(by omega), a.val[1]'(by omega), a.val[2]'(by omega), a.val[3]'(by omega)])
+    have hrun : (do
+        let a1 ← lift (core.num.U64.to_le_bytes n)
+        let b0 ← Array.index_usize a1 0#usize
+        let b1 ← Array.index_usize a1 1#usize
+        let b2 ← Array.index_usize a1 2#usize
+        let b3 ← Array.index_usize a1 3#usize
+        let i ← lift (core.num.U32.from_le_bytes (Array.make 4#usize [ b0, b1, b2, b3 ]))
+        ok (some i)) = ok (some res) := by
+      simp only [← ha, lift, bind_ok]
+      rw [h0, bind_ok, h1, bind_ok, h2, bind_ok, h3, bind_ok]
+    have hbv : res.bv = n.bv.setWidth 32 := by
+      apply BitVec.eq_of_getElem_eq
+      intro j hj
+      simp only [res, core.num.U32.from_le_bytes, U32.bv, BitVec.getElem_cast, BitVec.getElem_setWidth]
+      rw [BitVec.fromLEBytes_getElem]
+      have hbyte : ∀ k (hk : k < 4),
+          U8.bv (a.val[k]'(by omega)) =
+            n.bv.toLEBytes[k]'(by simp [BitVec.toLEBytes_length]; omega) := by
+        intro k hk
+        have heq : a.val = n.bv.toLEBytes.map (@UScalar.mk UScalarTy.U8) := by
+          simp [ha, core.num.U64.to_le_bytes]
+        have hg := congrArg (fun l => l[k]?) heq
+        have h1 : a.val[k]? = some (a.val[k]'(by omega)) := List.getElem?_eq_getElem (by omega)
+        have h2 : (n.bv.toLEBytes.map (@UScalar.mk UScalarTy.U8))[k]? =
+            some (@UScalar.mk UScalarTy.U8 (n.bv.toLEBytes[k]'(by simp [BitVec.toLEBytes_length]; omega))) := by
+          rw [List.getElem?_map, List.getElem?_eq_getElem (by simp [BitVec.toLEBytes_length]; omega), Option.map_some]
+        rw [h1, h2, Option.some.injEq] at hg
+        rw [hg]
+      have hj64 : j < 64 := by omega
+      have hstep : ∀ k (hk : k < 4), j / 8 = k →
+          Byte.testBit (U8.bv (a.val[k]'(by omega))) (j % 8) = n.bv.getLsbD j := by
+        intro k hk hkd
+        rw [hbyte k hk, BitVec.toLEBytes_getElem_testBit n.bv k (j % 8)
+          (by simp [BitVec.toLEBytes_length]; omega) (by omega), BitVec.getLsbD_eq_getElem hj64]
+        have he : 8 * k + j % 8 = j := by omega
+        simp [he]
+      have hidx : j / 8 = 0 ∨ j / 8 = 1 ∨ j / 8 = 2 ∨ j / 8 = 3 := by omega
+      rcases hidx with hd | hd | hd | hd
+      · simp only [hd, List.map_cons, List.map_nil, List.getElem_cons_zero, Array.make_val]
+        exact hstep 0 (by omega) hd
+      · simp only [hd, List.map_cons, List.map_nil, List.getElem_cons_succ, List.getElem_cons_zero,
+          Array.make_val]
+        exact hstep 1 (by omega) hd
+      · simp only [hd, List.map_cons, List.map_nil, List.getElem_cons_succ, List.getElem_cons_zero,
+          Array.make_val]
+        exact hstep 2 (by omega) hd
+      · simp only [hd, List.map_cons, List.map_nil, List.getElem_cons_succ, List.getElem_cons_zero,
+          Array.make_val]
+        exact hstep 3 (by omega) hd
+    have hval : res.val = n.val := by
+      have hn : n.bv.toNat ≤ 4294967295 := h'
+      change res.bv.toNat = n.bv.toNat
+      rw [hbv, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    exact ⟨some res, hrun, hval, by omega⟩
 
 theorem from_u64_u32_val (x : U32) : (core.convert.num.FromU64U32.from x).val = x.val :=
   core.convert.num.FromU64U32.from_val_eq x
@@ -658,6 +792,52 @@ def RangeSafe (a : Agreement) (f : Frame) : Prop :=
     | .direct _ => True
     | .copy dest cap _ _ => dest + cap ≤ U64.max
 
+/-- The judged storage range (arrival allocation on `Direct`, private copy area on `PrivateCopy`)
+is non-null, non-wrapping in `u64`, and wide enough for the arrival's byte extent. -/
+def judgedStorageSafe (a : Agreement) (f : Frame) : Prop :=
+  match a.path with
+  | .direct _ =>
+      f.base ≠ 0 ∧ f.base + f.capacity ≤ U64.max ∧ f.packet.bytes.length ≤ f.capacity
+  | .copy dest cap _ _ =>
+      dest ≠ 0 ∧ dest + cap ≤ U64.max ∧ f.packet.bytes.length ≤ cap
+
+/-- Active pre-shifted covered spans stored on a `NativeWire` (empty if count exceeds `32`). -/
+def coveredSpansOf (w : layout.NativeWire) : List up_wire_e2e.profile1.CoveredSpan :=
+  if w.covered_span_count.val ≤ 32 then
+    w.covered_spans.val.take w.covered_span_count.val
+  else []
+
+/-- Active declared sender Data-IDs stored on a `NativeWire` (empty if count exceeds `16`). -/
+def declaredSendersOf (w : layout.NativeWire) : List up_wire_e2e.data_id.DataId :=
+  if w.declared_sender_count.val ≤ 16 then
+    w.declared_senders.val.take w.declared_sender_count.val
+  else []
+
+/-- Whether an optional sender `DataId` is listed in `w`'s declared-sender table. -/
+def senderInWire (w : layout.NativeWire) (s : Option up_wire_e2e.data_id.DataId) : Bool :=
+  match s with
+  | none => false
+  | some d => decide (d.raw.val ∈ (declaredSendersOf w).map (·.raw.val))
+
+/-- Abstract a `up-wire-e2e` `SequenceStamp` to `E2E.Stamp`. -/
+def absStamp (s : up_wire_e2e.stamp.SequenceStamp) : E2E.Stamp :=
+  ⟨s.counter.raw.val, s.incarnation.raw.val⟩
+
+/-- Abstract a Rust `CallTenure` to `Rpc.Tenure`. -/
+def absTenure (t : arrival.CallTenure) : Rpc.Tenure :=
+  ⟨t.method.val, t.request_id.val, t.generation.val⟩
+
+/-- A Rust `PendingCall` agrees with the live `Rpc.Client` call state and reply echo expectation. -/
+def PendingCallOf (pc : arrival.PendingCall) (c : Rpc.Client) (pkt : Rpc.Packet) : Prop :=
+  absTenure pc.tenure = c.tenure ∧
+  pc.route_method.val = c.plan.key.resource ∧
+  c.plan.key.kind = .response ∧
+  (pc.state = .Open ↔ c.openCall = true ∧ c.claimed = false) ∧
+  pc.deadline.val = c.deadline ∧
+  pc.reply.client_id.raw.val = c.clientID ∧
+  absStamp pc.reply.sent_stamp = c.sent ∧
+  pc.reply.outer_commstatus.raw.val = pkt.outer
+
 /-! ## Lease vocabulary -/
 
 /-- `Rpc.Owner`. -/
@@ -732,8 +912,8 @@ def TxRel : lease.TransmitState → Tx → Prop
 /-- An admitted arrival carries the storage key, layout and route profile of the spec arrival, and
 an image of exactly its payload length. -/
 def ArrivalOf (x : arrival.AdmittedArrival) (m : Mode) (a : Agreement) (f : Frame) : Prop :=
-  absKey x.lease_key = key f a.path ∧ LayoutOf x.agreed_layout a ∧ ProfileOf x.route_profile m ∧
-    (oct x.image).length = f.packet.bytes.length
+  absKey x.lease_key = key f a.path ∧ LayoutOf x.wire.agreed_layout a ∧
+    ProfileOf x.wire.route_profile m ∧ (oct x.image).length = f.packet.bytes.length
 
 /-- A Rust lease agrees with a spec lease on every field it carries. -/
 def LeaseOf (n : lease.NativeLease) (l : Lease) : Prop :=
@@ -741,18 +921,16 @@ def LeaseOf (n : lease.NativeLease) (l : Lease) : Prop :=
     l.layout.size = n.agreed_layout.size_bytes.val ∧
     l.layout.alignment = n.agreed_layout.alignment_bytes.val ∧ l.headerLen = n.header_bytes.val
 
-/-- Declared sender membership flag (`E2E.member`). -/
-def declaredB : arrival.SenderMembership → Bool
-  | .Declared => true
-  | .Undeclared => false
+/-- Map a receive-side `E2eError` to the live `E2E.Fault`. -/
+def absFault? : up_wire_e2e.profile1.E2eError → Option E2E.Fault
+  | .Corrupt => some .corrupt
+  | .UndeclaredId => some .undeclaredID
+  | .IdentityMismatch => some .identityMismatch
+  | _ => none
 
-/-- Call tenure correlation flag (`Rpc.correlate`). -/
-def matchedB : arrival.CallTieCheck → Bool
-  | .Matched => true
-  | .Unmatched => false
-
-/-- Common-gate `Native.Refusal` named by a `BorrowError`; `Unscreened` and `ProtectedProfile` are
-post-admission lease issuance errors rather than common-screen refusals. -/
+/-- `Native.Refusal` named by a `BorrowError`; issuance-guard errors (`Unscreened`,
+`ProtectedProfile`, `PlainProfile`) and verified non-value replies (`NonValueResponse`) carry no
+error refusal. -/
 def absBorrowError : lease.BorrowError → Option Refusal
   | .Tie => some .tie
   | .Membership => some .membership
@@ -761,22 +939,34 @@ def absBorrowError : lease.BorrowError → Option Refusal
   | .ResponseAge => some .responseAge
   | .Operation => some .operation
   | .Unprotected => some .unprotected
+  | .Wire e => (absFault? e).map .wire
+  | .Misaddressed => some .misaddressed
+  | .Stale => some .stale
+  | .WrongCall => some .wrongCall
+  | .OuterStatus => some .outerStatus
   | .Unscreened => none
   | .ProtectedProfile => none
+  | .PlainProfile => none
+  | .NonValueResponse _ => none
 
-/-- A Rust `ScreenCheck` agrees with the spec mode, arrival frame, wait and reply age inputs. -/
-def ScreenCheckOf (g : arrival.ScreenCheck) (m : Mode) (f : Frame) (w : Wait)
-    (created ttl : Option Nat) : Prop :=
-  absWait g.wait = w ∧
+/-- A Rust `ScreenCheck` agrees with the route wire's declared senders, spec mode, arrival frame,
+wait policy, and response call tenure / age inputs. -/
+def ScreenCheckOf (w : layout.NativeWire) (g : arrival.ScreenCheck) (m : Mode) (f : Frame)
+    (wait : Wait) (created ttl : Option Nat) : Prop :=
+  absWait g.wait = wait ∧
     match m with
     | .plain => True
-    | .ingress t => declaredB g.sender = member t.plan f.packet.sender
+    | .ingress t =>
+        senderInWire w g.sender = member t.plan f.packet.sender
     | .reply c tie =>
-        matchedB g.call_tie = (Rpc.correlate c tie).isSome ∧
-        declaredB g.sender = member c.plan f.packet.sender ∧
-        g.call_deadline.val = c.deadline ∧
-        g.response_created.map (·.val) = created ∧
-        g.response_ttl.map (·.val) = ttl
+        senderInWire w g.sender = member c.plan f.packet.sender ∧
+        match g.response with
+        | none => Rpc.correlate c tie = none
+        | some resp =>
+            PendingCallOf resp.call c f.packet ∧
+            absTenure resp.observed = tie ∧
+            resp.response_created.map (·.val) = created ∧
+            resp.response_ttl.map (·.val) = ttl
 
 /-- Spec-level common-screen conditions witnessing that `assessWithAge` enters `inspectArrival`
 with `Native.Screened m a f`. -/
@@ -795,10 +985,29 @@ def ScreenedSpec (m : Mode) (a : Agreement) (f : Frame) (w : Wait)
         Rpc.timeVerdict c.deadline ⟨wallReading w, created, ttl, eventOK m w⟩ = .onTime ∧
         f.packet.present = true ∧ f.packet.encoding = a.encoding
 
-/-- A Rust `ScreenedArrival` carries a checked wire, frame and spec `ScreenedSpec` proof. -/
+/-- Carried sender and reply expectations attached to a screened/pending/admitted arrival. -/
+def ScreenedCarry (w : layout.NativeWire) (expected_sender : Option up_wire_e2e.data_id.DataId)
+    (reply : Option up_wire_e2e.response.ReplyExpectation) (m : Mode) (f : Frame) : Prop :=
+  match m with
+  | .plain => expected_sender = none ∧ reply = none
+  | .ingress _ =>
+      ∃ d, expected_sender = some d ∧
+        d.raw.val ∈ (declaredSendersOf w).map (·.raw.val) ∧
+        reply = none
+  | .reply c _ =>
+      ∃ d rep, expected_sender = some d ∧
+        d.raw.val ∈ (declaredSendersOf w).map (·.raw.val) ∧
+        reply = some rep ∧
+        rep.client_id.raw.val = c.clientID ∧
+        absStamp rep.sent_stamp = c.sent ∧
+        rep.outer_commstatus.raw.val = f.packet.outer
+
+/-- A Rust `ScreenedArrival` carries a checked wire, frame, carried sender/reply expectations,
+and spec `ScreenedSpec` proof. -/
 def ScreenedOf (sa : arrival.ScreenedArrival) (m : Mode) (a : Agreement) (f : Frame)
     (w : Wait) (created ttl : Option Nat) : Prop :=
-  WireOf sa.wire m a ∧ FrameOf sa.frame f ∧ ScreenedSpec m a f w created ttl
+  WireOf sa.wire m a ∧ FrameOf sa.frame f ∧ ScreenedSpec m a f w created ttl ∧
+    ScreenedCarry sa.wire sa.expected_sender sa.reply m f
 
 /-- `Native.precopy` after its setup guard (for arbitrary deployment profiles `Native.NativeProfile`). -/
 def admission (m : Mode) (a : Agreement) (f : Frame) : Except Refusal Native.AdmittedExtent := do

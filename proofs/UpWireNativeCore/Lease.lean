@@ -222,11 +222,11 @@ theorem issue_unscreened (x : arrival.AdmittedArrival) (hu : x.screened = false)
   simp [lease.NativeLease.impl.issue_plain, hu]
 
 /-- All three protected routes refuse for every image, branch, key and layout. -/
-theorem issue_protected (x : arrival.AdmittedArrival) (hp : x.route_profile ≠ .Plain) :
+theorem issue_protected (x : arrival.AdmittedArrival) (hp : x.wire.route_profile ≠ .Plain) :
     lease.NativeLease.impl.issue_plain x =
       ok (.Err (if x.screened then .ProtectedProfile else .Unscreened)) := by
-  cases h : x.route_profile <;> cases hs : x.screened <;>
-    simp [lease.NativeLease.impl.issue_plain, h, hs] at hp ⊢
+  cases h : x.wire.route_profile <;> cases hs : x.screened <;>
+    simp [lease.NativeLease.impl.issue_plain, layout.NativeWire.impl.profile, h, hs] at hp ⊢
 
 /-- Plain has exactly one wire outcome. Relate the initial loan to the admitted
 octets, backing identity, owner, agreement and header size of the same transaction. -/
@@ -239,15 +239,16 @@ theorem issue_plain_refines (x : arrival.AdmittedArrival)
       (Native.borrow .plain a f w created ttl).loan = some (v, l) ∧
       n.holder = .Held ∧ LeaseOf n l ∧ l.bytes = oct x.image ∧ l.path = a.path := by
   obtain ⟨hkey, hlay, hp, _⟩ := hx
-  have hprof : x.route_profile = .Plain := by
-    cases h : x.route_profile <;> simp [h, ProfileOf] at hp ⊢
+  have hprof : x.wire.route_profile = .Plain := by
+    cases h : x.wire.route_profile <;> simp [h, ProfileOf] at hp ⊢
   obtain ⟨_, hout, hadm⟩ := assessWithAge_of_screened hscr hpre
   have hloan := borrow_loan_of_ok (shape := .plainValue) hout hadm
   simp only [Shape.value, ↓reduceIte] at hloan
   obtain ⟨v, l, hln, h1, h2, h3, h4, h5, h6⟩ := hloan
-  refine ⟨⟨x.lease_key, .Held, x.agreed_layout, 0#u32⟩, v, l, ?_, hln, rfl,
+  refine ⟨⟨x.lease_key, .Held, x.wire.agreed_layout, 0#u32⟩, v, l, ?_, hln, rfl,
     ⟨h1.trans hkey.symm, h2, ?_, ?_, h4⟩, h5.trans hb.symm, h6⟩
-  · simp [lease.NativeLease.impl.issue_plain, hs, hprof]
+  · simp [lease.NativeLease.impl.issue_plain, layout.NativeWire.impl.profile,
+      layout.NativeWire.impl.layout, hs, hprof]
   · rw [h3]; exact hlay.1
   · rw [h3]; exact hlay.2
 

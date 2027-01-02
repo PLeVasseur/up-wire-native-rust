@@ -6,11 +6,11 @@ import UpWireNativeCore.Witness
 /-!
 # Release Leaf Umbrella — `UpWireNativeCoreAllProofs`
 
-Combines `UpWireNativeCore.Clone` (all `43/43` derived `Clone` identity proofs),
+Combines `UpWireNativeCore.Clone` (all `44/44` derived `Clone` identity proofs),
 `UpWireNativeCore.Headline` (direct semantic refinement theorems against live `up-spec-lean4`
 `v0.12.1` `UPProtocol.Spec.Wires.{Native,Lease,Profile,Rpc}` and
 `UPProtocol.Spec.Profile.Wires.Native`), and `UpWireNativeCore.Witness` (concrete non-vacuity
-witnesses for every headline theorem, derived `Clone` theorem, fixed P0/P1 safety boundary,
+witnesses for every headline theorem, derived `Clone` theorem, safety boundary,
 protected setup, and protected borrowing path).
 -/
 
@@ -87,12 +87,30 @@ theorem native_wire_setup_refines (p : Native.NativeProfile) (q : layout.WireSet
     ∃ r, layout.NativeWire.impl.setup q = ok r ∧
       (match r with
         | .Ok w => setupFor p a (header m) = none ∧ WireOf w m a ∧ w.writer = q.writer ∧
-            w.extent_ceiling = q.ceiling
+            w.extent_ceiling = q.ceiling ∧
+            (header m ≠ 0 →
+              (∃ rel, a.release = some rel ∧
+                SpansShifted (coveredSpansOf w) (offset a (header m) - header m) rel.spans) ∧
+              declaredSendersOf w = q.declared_senders.val)
         | .Err e => ∃ issue, setupFor p a (header m) = some issue ∧ absCause e = some issue.cause) ∧
       (p = .v1 → match r with
         | .Ok _ => setup a (header m) = none
         | .Err e => ∃ issue, setup a (header m) = some issue ∧ absCause e = some issue.cause) :=
   UpWireNativeCore.Headline.native_wire_setup_refines p q m a hs
+
+theorem native_wire_covered_spans_refines (w : layout.NativeWire) :
+    ∃ s, layout.NativeWire.impl.covered_spans w = ok s ∧ s.val = coveredSpansOf w :=
+  UpWireNativeCore.Headline.native_wire_covered_spans_refines w
+
+theorem native_wire_declared_senders_refines (w : layout.NativeWire) :
+    ∃ s, layout.NativeWire.impl.declared_senders w = ok s ∧ s.val = declaredSendersOf w :=
+  UpWireNativeCore.Headline.native_wire_declared_senders_refines w
+
+theorem pending_call_correlates_refines (pc : arrival.PendingCall) (obs : arrival.CallTenure)
+    (c : Rpc.Client) (tie : Rpc.Tenure) (pkt : Rpc.Packet)
+    (hpc : PendingCallOf pc c pkt) (htie : absTenure obs = tie) :
+    ∃ b, arrival.PendingCall.impl.correlates pc obs = ok b ∧ b = (Rpc.correlate c tie).isSome :=
+  UpWireNativeCore.Headline.pending_call_correlates_refines pc obs c tie pkt hpc htie
 
 theorem native_wire_setup_protected_private_range (q : layout.WireSetup) (w : layout.NativeWire)
     (hprot : headerOf q.route ≠ 0)
@@ -115,7 +133,7 @@ theorem native_wire_setup_protected_out_of_range_identifier (q : layout.WireSetu
 theorem native_wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFrame)
     (g : arrival.ScreenCheck) (m : Mode) (a : Agreement) (f : Frame) (wait : Wait)
     (created ttl : Option Nat)
-    (hw : WireOf w m a) (hf : FrameOf rf f) (hg : ScreenCheckOf g m f wait created ttl) :
+    (hw : WireOf w m a) (hf : FrameOf rf f) (hg : ScreenCheckOf w g m f wait created ttl) :
     ∃ r, layout.NativeWire.impl.screen w rf g = ok r ∧
       match r with
       | .Ok sa => sa.wire = w ∧ sa.frame = rf ∧ ScreenedOf sa m a f wait created ttl
@@ -128,8 +146,10 @@ theorem native_wire_screen_refines (w : layout.NativeWire) (rf : view.ArrivalFra
 
 theorem native_wire_screen_protected_refuses_nonmember (w : layout.NativeWire)
     (rf : view.ArrivalFrame) (g : arrival.ScreenCheck)
-    (hprot : headerOf w.route_profile ≠ 0) (hsender : g.sender = .Undeclared)
-    (htie : w.route_profile = .Response → g.call_tie = .Matched) :
+    (hprot : headerOf w.route_profile ≠ 0)
+    (hsender : senderInWire w g.sender = false)
+    (htie : w.route_profile = .Response →
+      ∃ resp, g.response = some resp ∧ arrival.PendingCall.impl.correlates resp.call resp.observed = ok true) :
     layout.NativeWire.impl.screen w rf g = ok (.Err .Membership) :=
   UpWireNativeCore.Headline.native_wire_screen_protected_refuses_nonmember w rf g hprot hsender htie
 
@@ -151,6 +171,37 @@ theorem profile_read_field_bounds (frame : Slice U8) (offset width : Usize) (hw 
       | some v => offset.val + width.val ≤ frame.length ∧
           v.val = E2E.field (oct frame) offset.val width.val :=
   UpWireNativeCore.read_field_spec frame offset width hw
+
+theorem arrival_frame_from_lease_evidence_refines (ev : up_core.frame.LeaseEvidence)
+    (payload_len : U64) (presence : view.PayloadPresence) (encoding_id : U16)
+    (writer : Option view.WriterEvidence) :
+    ∃ r, view.ArrivalFrame.impl.from_lease_evidence ev payload_len presence encoding_id writer = ok r ∧
+      match r with
+      | .Ok rf =>
+          ev.payload_base.val ≠ 0 ∧
+          0 < ev.payload_align.val ∧
+          (ev.payload_align.val &&& (ev.payload_align.val - 1)) = 0 ∧
+          ev.initialized_len.val ≤ ev.extent.val ∧
+          (ev.payload_base.val &&& (ev.payload_align.val - 1)) = 0 ∧
+          ev.payload_base.val + ev.extent.val ≤ Usize.max ∧
+          rf.base.val = ev.payload_base.val ∧
+          rf.capacity.val = ev.extent.val ∧
+          rf.initialized.val = ev.initialized_len.val ∧
+          rf.generation = ev.generation ∧
+          rf.payload_len = payload_len ∧
+          rf.presence = presence ∧
+          rf.exclusion = (match ev.access_class with | .Held => .Exclusive | .SourceAccess => .Shared) ∧
+          rf.encoding_id = encoding_id ∧
+          rf.writer = writer
+      | .Err e =>
+          absRefusal e = some .storage ∧
+          (ev.payload_base.val = 0 ∨
+            ¬ (0 < ev.payload_align.val ∧
+               (ev.payload_align.val &&& (ev.payload_align.val - 1)) = 0 ∧
+               ev.initialized_len.val ≤ ev.extent.val ∧
+               (ev.payload_base.val &&& (ev.payload_align.val - 1)) = 0 ∧
+               ev.payload_base.val + ev.extent.val ≤ Usize.max)) :=
+  UpWireNativeCore.Headline.arrival_frame_from_lease_evidence_refines ev payload_len presence encoding_id writer
 
 theorem arrival_frame_storage_ok_refines (rf : view.ArrivalFrame) (a : Agreement) (f : Frame)
     (hf : FrameOf rf f) :
@@ -262,10 +313,13 @@ theorem pending_arrival_postcopy_refines (pa : arrival.PendingArrival) (image : 
     (hinner : judgedAddress a f + offset a (header m) ≤ U64.max) :
     ∃ r, arrival.PendingArrival.impl.postcopy pa image = ok (withRetry pa r) ∧
       ((oct image).length ≠ f.packet.bytes.length → r = .Err .Length) ∧
-      ((pa.extent = .HeaderOnly ∨ pa.extent = .EqualExtent) → (oct image).length < 48 → r = .Err .Length) ∧
-      ((oct image).length = f.packet.bytes.length →
+      ((oct image).length = f.packet.bytes.length → ¬ judgedStorageSafe a f → r = .Err .Storage) ∧
+      ((oct image).length = f.packet.bytes.length → judgedStorageSafe a f →
+        (pa.extent = .HeaderOnly ∨ pa.extent = .EqualExtent) → (oct image).length < 48 → r = .Err .Length) ∧
+      ((oct image).length = f.packet.bytes.length → judgedStorageSafe a f →
         ((pa.extent = .HeaderOnly ∨ pa.extent = .EqualExtent) → 48 ≤ (oct image).length) →
-        ExRel (fun x br => ImageRel image m a f x br ∧ x.screened = pa.screened) r
+        ExRel (fun x br => ImageRel image m a f x br ∧ x.wire = pa.wire ∧ x.screened = pa.screened ∧
+          x.expected_sender = pa.expected_sender ∧ x.reply = pa.reply) r
           (Native.postcopy m a f (absAdmitted pa.extent) (oct image))) :=
   UpWireNativeCore.Headline.pending_arrival_postcopy_refines pa image m a f hw hf hwr hinner
 
@@ -275,10 +329,10 @@ theorem native_wire_preflight_refines (w : layout.NativeWire) (rf : view.Arrival
     (hrng : RangeSafe a f) :
     ∃ r, layout.NativeWire.impl.preflight w rf payload = ok r ∧
       ((oct payload).length ≠ f.packet.bytes.length → ∃ e, r = .Err e) ∧
-      (f.packet.bytes = oct payload → ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = false) r
+      (f.packet.bytes = oct payload → ExRel (fun x br => ImageRel payload m a f x br ∧ x.wire = w ∧ x.screened = false) r
         (admission m a f >>= fun x => Native.postcopy m a f x f.packet.bytes)) ∧
       (f.packet.bytes = oct payload → setup a (header m) = none →
-        ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = false) r (Native.preflight m a f)) :=
+        ExRel (fun x br => ImageRel payload m a f x br ∧ x.wire = w ∧ x.screened = false) r (Native.preflight m a f)) :=
   UpWireNativeCore.Headline.native_wire_preflight_refines w rf payload m a f hw hf hwr hrng
 
 theorem screened_arrival_preflight_refines (sa : arrival.ScreenedArrival) (payload : Slice U8)
@@ -286,11 +340,21 @@ theorem screened_arrival_preflight_refines (sa : arrival.ScreenedArrival) (paylo
     (hwr : WriterOf sa.wire.writer.fingerprint a sa.frame.writer f.writer) (hrng : RangeSafe a f) :
     ∃ r, arrival.ScreenedArrival.impl.preflight sa payload = ok r ∧
       ((oct payload).length ≠ f.packet.bytes.length → ∃ e, r = .Err e) ∧
-      (f.packet.bytes = oct payload → ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = true) r
-        (admission m a f >>= fun x => Native.postcopy m a f x f.packet.bytes)) ∧
+      (f.packet.bytes = oct payload →
+        ExRel (fun x br => ImageRel payload m a f x br ∧ x.wire = sa.wire ∧ x.screened = true ∧
+          x.expected_sender = sa.expected_sender ∧ x.reply = sa.reply) r
+          (admission m a f >>= fun x => Native.postcopy m a f x f.packet.bytes)) ∧
       (f.packet.bytes = oct payload → setup a (header m) = none →
-        ExRel (fun x br => ImageRel payload m a f x br ∧ x.screened = true) r (Native.preflight m a f)) :=
+        ExRel (fun x br => ImageRel payload m a f x br ∧ x.wire = sa.wire ∧ x.screened = true ∧
+          x.expected_sender = sa.expected_sender ∧ x.reply = sa.reply) r (Native.preflight m a f)) :=
   UpWireNativeCore.Headline.screened_arrival_preflight_refines sa payload m a f hw hf hwr hrng
+
+theorem admitted_arrival_plain_image_refines (x : arrival.AdmittedArrival) :
+    arrival.AdmittedArrival.impl.plain_image x =
+      ok (match x.wire.route_profile with
+        | .Plain => some x.image
+        | .Topic | .Request | .Response => none) :=
+  UpWireNativeCore.Headline.admitted_arrival_plain_image_refines x
 
 end TruncationAndAdmission
 
@@ -300,7 +364,7 @@ theorem native_lease_issue_unscreened (x : arrival.AdmittedArrival) (hu : x.scre
     lease.NativeLease.impl.issue_plain x = ok (.Err .Unscreened) :=
   UpWireNativeCore.Headline.native_lease_issue_unscreened x hu
 
-theorem native_lease_issue_protected (x : arrival.AdmittedArrival) (hp : x.route_profile ≠ .Plain) :
+theorem native_lease_issue_protected (x : arrival.AdmittedArrival) (hp : x.wire.route_profile ≠ .Plain) :
     lease.NativeLease.impl.issue_plain x =
       ok (.Err (if x.screened then .ProtectedProfile else .Unscreened)) :=
   UpWireNativeCore.Headline.native_lease_issue_protected x hp
@@ -315,6 +379,102 @@ theorem native_lease_issue_plain_refines (x : arrival.AdmittedArrival)
       n.holder = .Held ∧ LeaseOf n l ∧ l.bytes = oct x.image ∧ l.path = a.path :=
   UpWireNativeCore.Headline.native_lease_issue_plain_refines x a f w created ttl hx hb hpre hs hscr
 
+theorem native_lease_issue_protected_unscreened (x : arrival.AdmittedArrival) (hu : x.screened = false) :
+    lease.NativeLease.impl.issue_protected x = ok (.Err .Unscreened) :=
+  UpWireNativeCore.Headline.native_lease_issue_protected_unscreened x hu
+
+theorem native_lease_issue_protected_plain (x : arrival.AdmittedArrival)
+    (hp : x.wire.route_profile = .Plain) :
+    lease.NativeLease.impl.issue_protected x =
+      ok (.Err (if x.screened then .PlainProfile else .Unscreened)) :=
+  UpWireNativeCore.Headline.native_lease_issue_protected_plain x hp
+
+theorem native_lease_issue_protected_ingress_refines (x : arrival.AdmittedArrival)
+    (t : Replay.Table) (a : Agreement) (f : Frame) (wait : Wait) (created ttl : Option Nat)
+    (hw : WireProtectedOf x.wire (.ingress t) a)
+    (hx : ArrivalOf x (.ingress t) a f)
+    (hb : oct x.image = f.packet.bytes)
+    (hpre : Native.preflight (.ingress t) a f = .ok (absBranch x.branch))
+    (hs : x.screened = true)
+    (hscr : ScreenedSpec (.ingress t) a f wait created ttl)
+    (hcarry : ScreenedCarry x.wire x.expected_sender x.reply (.ingress t) f)
+    (hnum : ∀ d, x.expected_sender = some d → WireNumbersOf x.wire d t.plan f.packet.sender) :
+    ∃ r, lease.NativeLease.impl.issue_protected x = ok r ∧
+      match r with
+      | .Err e =>
+          ∃ fault, absBorrowError e = some (.wire fault) ∧
+            (Native.wireCheck (.ingress t) a f.packet).outcome = .error (.wire fault) ∧
+            (Native.borrow (.ingress t) a f wait created ttl).loan = none
+      | .Ok pl =>
+          pl.verified.frame_octets = x.image ∧
+          pl.verified.covered_spans.val = coveredSpansOf x.wire ∧
+          pl.lease.holder = .Held ∧
+          E2E.integrity (Replay.incoming t.plan.key) (oct x.image)
+            (Native.meaningful a (header (.ingress t)) (oct x.image)) true = true ∧
+          (∀ n, E2E.bindSource t.plan f.packet.sender = .bound n →
+            E2E.classifyID n (E2E.field (oct x.image) 0 4) = none) ∧
+          (∀ n j, E2E.bindSource t.plan f.packet.sender = .bound n →
+            Replay.eligible (t.policy n.expected) = true →
+            Replay.onRoute t.plan.key (t.policy n.expected).route = true →
+            (Replay.transact t n.expected (E2E.stamp (oct x.image))).stage = .committed j →
+            j.refusal = none →
+            ∃ v l, (Native.borrow (.ingress t) a f wait created ttl).loan = some (v, l) ∧
+              LeaseOf pl.lease l ∧ l.bytes = oct x.image ∧ l.path = a.path) :=
+  UpWireNativeCore.Headline.native_lease_issue_protected_ingress_refines x t a f wait created ttl hw hx hb hpre hs hscr hcarry hnum
+
+theorem native_lease_issue_protected_response_refines (x : arrival.AdmittedArrival)
+    (c : Rpc.Client) (tie : Rpc.Tenure) (a : Agreement) (f : Frame) (wait : Wait)
+    (created ttl : Option Nat)
+    (hw : WireProtectedOf x.wire (.reply c tie) a)
+    (hx : ArrivalOf x (.reply c tie) a f)
+    (hb : oct x.image = f.packet.bytes)
+    (hpre : Native.preflight (.reply c tie) a f = .ok (absBranch x.branch))
+    (hs : x.screened = true)
+    (hscr : ScreenedSpec (.reply c tie) a f wait created ttl)
+    (hcarry : ScreenedCarry x.wire x.expected_sender x.reply (.reply c tie) f)
+    (hnum : ∀ d, x.expected_sender = some d → WireNumbersOf x.wire d c.plan f.packet.sender) :
+    ∃ r, lease.NativeLease.impl.issue_protected x = ok r ∧
+      match r with
+      | .Ok pl =>
+          pl.verified.frame_octets = x.image ∧
+          pl.verified.covered_spans.val = coveredSpansOf x.wire ∧
+          pl.lease.holder = .Held ∧
+          (Native.verifyReplyWire c a f.packet).outcome = .ok .responseValue ∧
+          ∃ v l, (Native.borrow (.reply c tie) a f wait created ttl).loan = some (v, l) ∧
+            LeaseOf pl.lease l ∧ l.bytes = oct x.image ∧ l.path = a.path
+      | .Err (.NonValueResponse outcome) =>
+          OutcomeWF outcome ∧ outcome ≠ .Value ∧
+          (Native.verifyReplyWire c a f.packet).outcome = .ok (outcomeShape outcome) ∧
+          (Native.borrow (.reply c tie) a f wait created ttl).loan = none
+      | .Err e =>
+          ∃ why, absBorrowError e = some why ∧
+            (Native.verifyReplyWire c a f.packet).outcome = .error why ∧
+            (Native.borrow (.reply c tie) a f wait created ttl).loan = none :=
+  UpWireNativeCore.Headline.native_lease_issue_protected_response_refines x c tie a f wait created ttl hw hx hb hpre hs hscr hcarry hnum
+
+theorem verify_spans_padding_invariant (k : up_wire_e2e.profile1.FrameKind)
+    (expected : up_wire_e2e.data_id.DataId)
+    (declared : Slice up_wire_e2e.data_id.DataId)
+    (f1 f2 : Slice U8) (spans : Slice up_wire_e2e.profile1.CoveredSpan)
+    (hlen : (oct f1).length = (oct f2).length)
+    (hhdr : (oct f1).take (E2E.headerSize (absFrameKind k)) =
+      (oct f2).take (E2E.headerSize (absFrameKind k)))
+    (hspans : ∀ s ∈ spans.val,
+      (((oct f1).drop (E2E.headerSize (absFrameKind k))).drop s.offset.val).take s.len.val =
+      (((oct f2).drop (E2E.headerSize (absFrameKind k))).drop s.offset.val).take s.len.val) :
+    ∃ r1 r2,
+      up_wire_e2e.profile1.E2eProfile1.impl.verify_spans k expected declared f1 spans = ok r1 ∧
+      up_wire_e2e.profile1.E2eProfile1.impl.verify_spans k expected declared f2 spans = ok r2 ∧
+      match r1, r2 with
+      | .Ok v1, .Ok v2 =>
+          (∀ idx, ∃ s1 s2,
+            up_wire_e2e.profile1.VerifiedSpans.impl.span v1 idx = ok s1 ∧
+            up_wire_e2e.profile1.VerifiedSpans.impl.span v2 idx = ok s2 ∧
+            s1.map oct = s2.map oct)
+      | .Err e1, .Err e2 => absFault? e1 = absFault? e2
+      | _, _ => False :=
+  UpWireNativeCore.Headline.verify_spans_padding_invariant k expected declared f1 f2 spans hlen hhdr hspans
+
 theorem native_borrow_pipeline_refines (w : layout.NativeWire) (rf : view.ArrivalFrame)
     (g : arrival.ScreenCheck) (payload : Slice U8)
     (m : Mode) (a : Agreement) (f : Frame) (wait : Wait) (created ttl : Option Nat)
@@ -322,7 +482,7 @@ theorem native_borrow_pipeline_refines (w : layout.NativeWire) (rf : view.Arriva
     (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer)
     (hrng : RangeSafe a f)
     (hb : f.packet.bytes = oct payload)
-    (hg : ScreenCheckOf g m f wait created ttl) :
+    (hg : ScreenCheckOf w g m f wait created ttl) :
     ∃ r_scr, layout.NativeWire.impl.screen w rf g = ok r_scr ∧
       match r_scr with
       | .Err e =>
@@ -346,6 +506,70 @@ theorem native_borrow_pipeline_refines (w : layout.NativeWire) (rf : view.Arriva
                 | .ingress _ | .reply _ _ =>
                   lease.NativeLease.impl.issue_plain adm = ok (.Err .ProtectedProfile) :=
   UpWireNativeCore.Headline.native_borrow_pipeline_refines w rf g payload m a f wait created ttl hw hs hf hwr hrng hb hg
+
+theorem protected_borrow_pipeline_refines (w : layout.NativeWire) (rf : view.ArrivalFrame)
+    (g : arrival.ScreenCheck) (payload : Slice U8)
+    (m : Mode) (a : Agreement) (f : Frame) (wait : Wait) (created ttl : Option Nat)
+    (hw : WireProtectedOf w m a) (hs : setup a (header m) = none) (hf : FrameOf rf f)
+    (hwr : WriterOf w.writer.fingerprint a rf.writer f.writer)
+    (hrng : RangeSafe a f)
+    (hb : f.packet.bytes = oct payload)
+    (hg : ScreenCheckOf w g m f wait created ttl)
+    (hnum : match m with
+      | .plain => False
+      | .ingress t => ∀ d, g.sender = some d → d.raw.val ∈ (declaredSendersOf w).map (·.raw.val) →
+          WireNumbersOf w d t.plan f.packet.sender
+      | .reply c _ => ∀ d, g.sender = some d → d.raw.val ∈ (declaredSendersOf w).map (·.raw.val) →
+          WireNumbersOf w d c.plan f.packet.sender) :
+    ∃ r_scr, layout.NativeWire.impl.screen w rf g = ok r_scr ∧
+      match r_scr with
+      | .Err e =>
+          ∃ why, absBorrowError e = some why ∧
+            (Native.borrow m a f wait created ttl).report.outcome = .error why ∧
+            (Native.borrow m a f wait created ttl).loan = none
+      | .Ok sa =>
+          ∃ r_pre, arrival.ScreenedArrival.impl.preflight sa payload = ok r_pre ∧
+            match r_pre with
+            | .Err e =>
+                ∃ why, absRefusal e = some why ∧
+                  (Native.borrow m a f wait created ttl).report.outcome = .error why ∧
+                  (Native.borrow m a f wait created ttl).loan = none
+            | .Ok adm =>
+                adm.image = payload ∧ adm.screened = true ∧
+                arrival.AdmittedArrival.impl.plain_image adm = ok none ∧
+                ∃ r_prot, lease.NativeLease.impl.issue_protected adm = ok r_prot ∧
+                  match m, r_prot with
+                  | .ingress t, .Err e =>
+                      ∃ fault, absBorrowError e = some (.wire fault) ∧
+                        (Native.wireCheck (.ingress t) a f.packet).outcome = .error (.wire fault) ∧
+                        (Native.borrow (.ingress t) a f wait created ttl).loan = none
+                  | .ingress t, .Ok pl =>
+                      pl.verified.frame_octets = payload ∧ pl.lease.holder = .Held ∧
+                      E2E.integrity (Replay.incoming t.plan.key) (oct payload)
+                        (Native.meaningful a (header (.ingress t)) (oct payload)) true = true ∧
+                      (∀ n j, E2E.bindSource t.plan f.packet.sender = .bound n →
+                        Replay.eligible (t.policy n.expected) = true →
+                        Replay.onRoute t.plan.key (t.policy n.expected).route = true →
+                        (Replay.transact t n.expected (E2E.stamp (oct payload))).stage = .committed j →
+                        j.refusal = none →
+                        ∃ v l, (Native.borrow (.ingress t) a f wait created ttl).loan = some (v, l) ∧
+                          LeaseOf pl.lease l ∧ l.bytes = oct payload ∧ l.path = a.path)
+                  | .reply c tie, .Ok pl =>
+                      pl.verified.frame_octets = payload ∧ pl.lease.holder = .Held ∧
+                      (Native.verifyReplyWire c a f.packet).outcome = .ok .responseValue ∧
+                      ∃ v l, (Native.borrow (.reply c tie) a f wait created ttl).loan = some (v, l) ∧
+                        LeaseOf pl.lease l ∧ l.bytes = oct payload ∧ l.path = a.path
+                  | .reply c tie, .Err (.NonValueResponse outcome) =>
+                      OutcomeWF outcome ∧ outcome ≠ .Value ∧
+                      (Native.verifyReplyWire c a f.packet).outcome = .ok (outcomeShape outcome) ∧
+                      (Native.borrow (.reply c tie) a f wait created ttl).loan = none
+                  | .reply c tie, .Err e =>
+                      ∃ why, absBorrowError e = some why ∧
+                        (Native.verifyReplyWire c a f.packet).outcome = .error why ∧
+                        (Native.borrow (.reply c tie) a f wait created ttl).loan = none
+                  | .plain, _ => False :=
+  UpWireNativeCore.Headline.protected_borrow_pipeline_refines w rf g payload m a f wait created ttl hw hs hf
+    hwr hrng hb hg hnum
 
 theorem native_lease_release_refines (n : lease.NativeLease) (t : lease.ReturnTiming) (l : Lease)
     (hl : LeaseOf n l) :

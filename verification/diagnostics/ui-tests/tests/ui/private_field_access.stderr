@@ -1,59 +1,88 @@
 error[E0616]: field `alignment_bytes` of struct `NativeLayout` is private
-  --> tests/ui/private_field_access.rs:17:12
+  --> tests/ui/private_field_access.rs:20:12
    |
-17 |     layout.alignment_bytes = 0;
+20 |     layout.alignment_bytes = 0;
    |            ^^^^^^^^^^^^^^^ private field
 
 error[E0616]: field `outer_bytes` of struct `LayoutExtent` is private
-  --> tests/ui/private_field_access.rs:18:12
+  --> tests/ui/private_field_access.rs:21:12
    |
-18 |     extent.outer_bytes = 0;
+21 |     extent.outer_bytes = 0;
    |            ^^^^^^^^^^^ private field
 
 error[E0616]: field `max_octets` of struct `ExtentCeiling` is private
-  --> tests/ui/private_field_access.rs:19:13
+  --> tests/ui/private_field_access.rs:22:13
    |
-19 |     ceiling.max_octets = u32::MAX;
+22 |     ceiling.max_octets = u32::MAX;
    |             ^^^^^^^^^^ private field
 
 error[E0616]: field `encoding_raw` of struct `NativeWire` is private
-  --> tests/ui/private_field_access.rs:20:10
+  --> tests/ui/private_field_access.rs:23:10
    |
-20 |     wire.encoding_raw = 0;
+23 |     wire.encoding_raw = 0;
    |          ^^^^^^^^^^^^ private field
 
-error[E0616]: field `screened` of struct `AdmittedArrival` is private
-  --> tests/ui/private_field_access.rs:21:14
+error[E0616]: field `base` of struct `ArrivalFrame` is private
+  --> tests/ui/private_field_access.rs:24:11
    |
-21 |     admitted.screened = true;
+24 |     frame.base = 0;
+   |           ^^^^ private field
+
+error[E0616]: field `payload_len` of struct `ArrivalFrame` is private
+  --> tests/ui/private_field_access.rs:25:11
+   |
+25 |     frame.payload_len = 0;
+   |           ^^^^^^^^^^^ private field
+
+error[E0616]: field `screened` of struct `AdmittedArrival` is private
+  --> tests/ui/private_field_access.rs:26:14
+   |
+26 |     admitted.screened = true;
    |              ^^^^^^^^ private field
 
-error[E0616]: field `route_profile` of struct `AdmittedArrival` is private
-  --> tests/ui/private_field_access.rs:22:14
+error[E0609]: no field `route_profile` on type `AdmittedArrival<'_, '_>`
+  --> tests/ui/private_field_access.rs:27:14
    |
-22 |     admitted.route_profile = NativeProfile::Plain;
-   |              ^^^^^^^^^^^^^ private field
+27 |     admitted.route_profile = NativeProfile::Plain;
+   |              ^^^^^^^^^^^^^ unknown field
+
+error[E0599]: no method named `image` found for struct `AdmittedArrival<'a, 'i>` in the current scope
+  --> tests/ui/private_field_access.rs:28:41
+   |
+28 |     let _no_unverified_image = admitted.image();
+   |                                         ^^^^^ private field, not a method
+   |
+help: there is a method `image_len` with a similar name
+   |
+28 |     let _no_unverified_image = admitted.image_len();
+   |                                              ++++
 
 error[E0616]: field `holder` of struct `NativeLease` is private
-  --> tests/ui/private_field_access.rs:23:11
+  --> tests/ui/private_field_access.rs:29:11
    |
-23 |     lease.holder = ReturnStatus::Held;
+29 |     lease.holder = ReturnStatus::Held;
    |           ^^^^^^ private field
 
-error[E0616]: field `staged` of struct `CopyPlan` is private
-  --> tests/ui/private_field_access.rs:24:10
+error[E0616]: field `lease` of struct `ProtectedLease` is private
+  --> tests/ui/private_field_access.rs:30:15
    |
-24 |     plan.staged = None;
+30 |     protected.lease = lease;
+   |               ^^^^^ private field
+
+error[E0616]: field `staged` of struct `CopyPlan` is private
+  --> tests/ui/private_field_access.rs:31:10
+   |
+31 |     plan.staged = None;
    |          ^^^^^^ private field
 
 error[E0616]: field `witnessed_len` of struct `CopyPlan` is private
-  --> tests/ui/private_field_access.rs:25:10
+  --> tests/ui/private_field_access.rs:32:10
    |
-25 |     plan.witnessed_len = None;
+32 |     plan.witnessed_len = None;
    |          ^^^^^^^^^^^^^ private field
 
 error[E0616]: field `header_image` of struct `StagingBuffer` is private
-  --> tests/ui/private_field_access.rs:26:12
+  --> tests/ui/private_field_access.rs:33:12
    |
-26 |     staged.header_image[0] = 0xff;
+33 |     staged.header_image[0] = 0xff;
    |            ^^^^^^^^^^^^ private field

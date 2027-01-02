@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What callers may rely on: traits, sizes, custody, redaction and refusals.
+//! What callers may rely on: traits, sizes, custody, redaction, padding invariance and refusals.
 //!
 //! Most checks here are compile errors, so `cargo test --no-run` finds them.
 use core::error::Error;
 use core::fmt::{Debug, Display};
-use core::hash::Hash;
+use core::hash::{Hash, Hasher};
 use core::mem::size_of;
+use up_core::{LeaseEvidence, LoanAccessClass, RefusalCode, UCode};
+use up_wire_e2e::{
+    DataId, E2eError, E2eProfile1, Incarnation, OriginKind, RefusalKind, ReplyOutcome,
+    SequenceCounter, SequenceStamp,
+};
 use up_wire_native::*;
 
 /// Fails to compile unless each type meets every listed bound.
@@ -50,41 +55,50 @@ macro_rules! assert_small_copy {
 macro_rules! for_copy_types {
     ($check:ident $($rest:tt)*) => {
         $check!(
-            AccessBranch, AccessEvidence, AccessPath, AdmittedExtent, BorrowError, CallTieCheck,
-            CopyMechanism, CopyPlan, CopyPreparation, CopyService, DeadlineBound,
+            AccessBranch, AccessEvidence, AccessPath, AdmittedExtent, BorrowError, CallState,
+            CallTenure, CopyMechanism, CopyPlan, CopyPreparation, CopyService, DeadlineBound,
             DeclarationCheck, DirectAccessCheck, EncodingEvidence, ExtentCeiling, FieldSpan,
-            LayoutAgreement, LayoutEvidence, LayoutExtent, StorageKey, ReturnStatus, WaitProgress,
-            WaitSignal, WaitPolicy, NativeLayout, NativeProfile, NativeWireError, PayloadPresence,
-            PeerCompatibility, RegistryState, ReleaseCheck, ReturnTiming, ScalarKind,
-            SenderMembership, SharingMode, StorageReservation, TransmitError, TransmitPath,
-            TransmitState, VerifiedShape, WriterEvidence, WriterExclusion,
-            WriterRequirement $($rest)*
+            LayoutAgreement, LayoutEvidence<'static>, LayoutExtent, StorageKey, ReturnStatus,
+            WaitProgress, WaitSignal, WaitPolicy, NativeLayout, NativeProfile, NativeWireError,
+            PayloadPresence, PeerCompatibility, RegistryState, ReturnTiming, ScalarKind,
+            SharingMode, StorageReservation, TransmitError, TransmitPath, TransmitState,
+            VerifiedShape, WriterEvidence, WriterExclusion, WriterRequirement $($rest)*
         );
     };
 }
 
-// Every public type appears in one of the next two lists.
+// Every public type appears in these lists.
 for_copy_types!(assert_small_copy);
 for_copy_types!(assert_impl => Send + Sync + Debug + PartialEq + Eq);
 assert_impl!(
-    AdmittedArrival<'static>, ArrivalFrame, NativeLease, NativeWire, PendingArrival<'static>,
-    ScreenCheck, ScreenedArrival<'static>, StagingBuffer, WireSetup
+    ArrivalFrame, NativeLease, NativeWire, PendingArrival<'static, 'static>, PendingCall,
+    ProtectedLease<'static, 'static>, ResponseScreen, ScreenCheck,
+    ScreenedArrival<'static, 'static>, StagingBuffer, WireSetup<'static>
     => Send + Sync + Debug + PartialEq + Eq
 );
-assert_impl!(StorageKey => Hash + Ord);
+// AdmittedArrival carries unverified payload octets on protected routes and MUST NOT implement
+// PartialEq, Eq, Hash, Copy, or Clone.
+assert_impl!(AdmittedArrival<'static, 'static> => Send + Sync + Debug);
+assert_not_impl!(AdmittedArrival<'static, 'static> => PartialEq);
+assert_not_impl!(AdmittedArrival<'static, 'static> => Eq);
+assert_not_impl!(AdmittedArrival<'static, 'static> => Hash);
+assert_not_impl!(ProtectedLease<'static, 'static> => Hash);
+
+assert_impl!(StorageKey, CallState, CallTenure, PendingCall, ResponseScreen => Hash);
+assert_impl!(StorageKey => Ord);
 assert_impl!(BorrowError, NativeWireError, TransmitError => Display + Error + Hash);
 
 // Over 64 bytes: cloned on purpose, never by assignment.
-assert_impl!(ArrivalFrame, NativeWire, ScreenCheck, WireSetup => Clone);
-assert_not_impl!(ArrivalFrame, NativeWire, ScreenCheck, WireSetup => Copy);
+assert_impl!(ArrivalFrame, NativeWire, PendingCall, ResponseScreen, ScreenCheck, WireSetup<'static> => Clone);
+assert_not_impl!(ArrivalFrame, NativeWire, PendingCall, ResponseScreen, ScreenCheck, WireSetup<'static> => Copy);
 // Evidence, custody state and staged octets have one owner.
 assert_not_impl!(
-    AdmittedArrival<'static>, NativeLease, PendingArrival<'static>, ScreenedArrival<'static>,
-    StagingBuffer => Copy
+    AdmittedArrival<'static, 'static>, NativeLease, PendingArrival<'static, 'static>,
+    ProtectedLease<'static, 'static>, ScreenedArrival<'static, 'static>, StagingBuffer => Copy
 );
 assert_not_impl!(
-    AdmittedArrival<'static>, NativeLease, PendingArrival<'static>, ScreenedArrival<'static>,
-    StagingBuffer => Clone
+    AdmittedArrival<'static, 'static>, NativeLease, PendingArrival<'static, 'static>,
+    ProtectedLease<'static, 'static>, ScreenedArrival<'static, 'static>, StagingBuffer => Clone
 );
 
 // Pure constructors and accessors work in constants.
@@ -95,38 +109,52 @@ const _: () = assert!(matches!(
 ));
 const _: () = assert!(ExtentCeiling::V1.octets() == 8192);
 
-// The admitted arrival borrows the image alone: not the route, the frame or the pending arrival.
-fn preflight_borrows_the_image<'i>(
-    wire: &NativeWire,
+// The admitted arrival borrows the wire and image, never the transient ArrivalFrame.
+fn preflight_borrows_wire_and_image<'a, 'i>(
+    wire: &'a NativeWire,
     frame: &ArrivalFrame,
     image: &'i [u8],
-) -> Result<AdmittedArrival<'i>, NativeWireError> {
+) -> Result<AdmittedArrival<'a, 'i>, NativeWireError> {
     wire.precopy(frame)?.postcopy(image).map_err(|(_, why)| why)
 }
-const _: for<'i> fn(
-    &NativeWire,
+const _: for<'a, 'i> fn(
+    &'a NativeWire,
     &ArrivalFrame,
     &'i [u8],
-) -> Result<AdmittedArrival<'i>, NativeWireError> = NativeWire::preflight;
+) -> Result<AdmittedArrival<'a, 'i>, NativeWireError> = NativeWire::preflight;
 
-/// Compiles only if the octets borrow the image rather than the evidence.
-fn image_outlives_the_evidence<'i>(arrival: AdmittedArrival<'i>) -> &'i [u8] {
-    arrival.image()
+/// Compiles only if the Plain octets borrow the image rather than the evidence.
+fn plain_image_outlives_the_evidence<'i>(arrival: AdmittedArrival<'_, 'i>) -> Option<&'i [u8]> {
+    arrival.plain_image()
 }
 
-fn wire() -> Result<NativeWire, NativeWireError> {
+#[repr(align(64))]
+struct Aligned<const N: usize>([u8; N]);
+
+fn wire_for(
+    route: NativeProfile,
+    size: u32,
+    align: u32,
+    spans: Option<&[FieldSpan]>,
+    senders: &[DataId],
+) -> Result<NativeWire, NativeWireError> {
+    let is_plain = route == NativeProfile::Plain;
     NativeWire::setup(&WireSetup {
-        route: NativeProfile::Response,
+        route,
         ceiling: ExtentCeiling::V1,
         value_layout: LayoutEvidence {
-            value: NativeLayout::new(0, 1)?,
+            value: NativeLayout::new(size, align)?,
             agreement: LayoutAgreement::Matching,
             declaration: DeclarationCheck::Flattened,
-            release: ReleaseCheck::Complete,
+            spans,
         },
         encoding: EncodingEvidence {
-            encoding_id: 0xf001,
-            registry: RegistryState::Registered(0xf001),
+            encoding_id: if is_plain { 0 } else { 0xf001 },
+            registry: if is_plain {
+                RegistryState::Unselected
+            } else {
+                RegistryState::Registered(0xf001)
+            },
         },
         access: AccessEvidence {
             path: AccessPath::Direct(PeerCompatibility {
@@ -142,25 +170,36 @@ fn wire() -> Result<NativeWire, NativeWireError> {
             generation: 2,
             selector: None,
         },
+        declared_senders: senders,
     })
 }
 
-fn frame() -> ArrivalFrame {
-    ArrivalFrame {
-        base: 64,
-        capacity: 48,
-        initialized: 48,
-        generation: 3,
-        payload_len: 48,
-        presence: PayloadPresence::Present,
-        exclusion: WriterExclusion::Exclusive,
-        encoding_id: 0xf001,
-        writer: Some(WriterEvidence {
+fn frame_for(
+    buf: &[u8],
+    payload_len: u64,
+    align: u32,
+    enc: u16,
+) -> Result<ArrivalFrame, NativeWireError> {
+    let extent = u32::try_from(buf.len()).map_err(|_| NativeWireError::Storage)?;
+    let init = u32::try_from(payload_len).map_err(|_| NativeWireError::Storage)?;
+    ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: buf.as_ptr().addr(),
+            payload_align: align,
+            extent,
+            initialized_len: init,
+            generation: 3,
+            access_class: LoanAccessClass::Held,
+        },
+        payload_len,
+        PayloadPresence::Present,
+        enc,
+        Some(WriterEvidence {
             fingerprint: 1,
             generation: 2,
             selector: None,
         }),
-    }
+    )
 }
 
 /// Compares renderings with `assert!`, so a failure does not print the payload.
@@ -170,33 +209,122 @@ fn assert_same_debug<T: Debug>(left: &T, right: &T) {
 }
 
 #[test]
-fn debug_reveals_only_the_length_of_a_payload() -> Result<(), NativeWireError> {
+fn debug_reveals_only_the_length_of_a_payload() -> Result<(), Box<dyn Error>> {
     // A derived `Debug` on an enclosing type must be safe too.
     #[derive(Debug)]
-    struct Envelope<'i> {
+    struct Envelope<'a, 'i> {
         staged: Option<StagingBuffer>,
-        admitted: AdmittedArrival<'i>,
+        admitted: AdmittedArrival<'a, 'i>,
     }
-    let wire = wire()?;
-    let envelope = |image| -> Result<Envelope<'_>, NativeWireError> {
-        Ok(Envelope {
-            staged: StagingBuffer::stage(image),
-            admitted: preflight_borrows_the_image(&wire, &frame(), image)?,
-        })
+    let wire = wire_for(NativeProfile::Plain, 48, 8, None, &[])?;
+    let first = Aligned([0xb7u8; 48]);
+    let second = Aligned([0xc9u8; 48]);
+    let left_frame = frame_for(&first.0, 48, 8, 0)?;
+    let right_frame = frame_for(&second.0, 48, 8, 0)?;
+    let left = Envelope {
+        staged: StagingBuffer::stage(&first.0),
+        admitted: preflight_borrows_wire_and_image(&wire, &left_frame, &first.0)?,
     };
-    let (first, second) = ([0xb7; 48], [0xc9; 48]);
-    let (left, right) = (envelope(&first)?, envelope(&second)?);
+    let right = Envelope {
+        staged: StagingBuffer::stage(&second.0),
+        admitted: preflight_borrows_wire_and_image(&wire, &right_frame, &second.0)?,
+    };
     assert!(left.staged.is_some());
     assert!(left.staged != right.staged);
-    assert!(left.admitted != right.admitted);
     assert_same_debug(&left.staged, &right.staged);
-    assert_same_debug(&left.admitted, &right.admitted);
-    assert_same_debug(&left, &right);
-    assert!(format!("{:?}", left.admitted).contains("image_len: 48"));
-    assert!(core::ptr::eq(
-        image_outlives_the_evidence(left.admitted),
-        first.as_slice()
-    ));
+    // `left.admitted` and `right.admitted` live at distinct addresses, so check that neither
+    // Debug rendering contains payload byte values (`0xb7` = 183, `0xc9` = 201) and both report
+    // `image_len: 48`.
+    let dbg_left = format!("{:?}", left.admitted);
+    let dbg_right = format!("{:?}", right.admitted);
+    assert!(dbg_left.contains("image_len: 48"));
+    assert!(dbg_right.contains("image_len: 48"));
+    assert!(!dbg_left.contains("183"));
+    assert!(!dbg_right.contains("201"));
+    let plain_slice = plain_image_outlives_the_evidence(left.admitted).ok_or("plain image")?;
+    assert!(core::ptr::eq(plain_slice, first.0.as_slice()));
+    Ok(())
+}
+
+#[derive(Default)]
+struct RecordingHasher(Vec<u8>);
+
+impl Hasher for RecordingHasher {
+    fn finish(&self) -> u64 {
+        0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.extend_from_slice(bytes);
+    }
+}
+
+/// Protected lease equality and verified-span hashing MUST ignore alignment-gap and internal
+/// struct-padding bytes outside the route's pre-shifted covered spans.
+#[test]
+fn protected_lease_ignores_alignment_gap_and_padding_bytes() -> Result<(), Box<dyn Error>> {
+    // Topic (H = 32) with 64-byte alignment -> value_offset = 64 -> 32-byte alignment gap [32..64).
+    // Value is 32 bytes with internal padding [8..16) and tail padding [24..32).
+    const SENDER: DataId = DataId::new(0x1122_3344);
+    const SPANS: [FieldSpan; 2] = [
+        FieldSpan { offset: 0, size: 8 },
+        FieldSpan {
+            offset: 16,
+            size: 8,
+        },
+    ];
+    let wire = wire_for(NativeProfile::Topic, 32, 64, Some(&SPANS), &[SENDER])?;
+    let stamp = SequenceStamp::new(SequenceCounter::new(5)?, Incarnation::new(9)?);
+
+    let mut a = Aligned([0x11u8; 96]);
+    let mut b = Aligned([0xEEu8; 96]);
+    // Write identical covered span bytes at frame [64..72) and [80..88).
+    a.0[64..72].copy_from_slice(b"SPAN_ONE");
+    b.0[64..72].copy_from_slice(b"SPAN_ONE");
+    a.0[80..88].copy_from_slice(b"SPAN_TWO");
+    b.0[80..88].copy_from_slice(b"SPAN_TWO");
+    // Seal Profile 1 headers over pre-shifted covered spans.
+    let hdr_a = E2eProfile1::protect_origin_spans(
+        OriginKind::Topic,
+        SENDER,
+        stamp,
+        &a.0[32..96],
+        wire.covered_spans(),
+    )?;
+    let hdr_b = E2eProfile1::protect_origin_spans(
+        OriginKind::Topic,
+        SENDER,
+        stamp,
+        &b.0[32..96],
+        wire.covered_spans(),
+    )?;
+    assert_eq!(hdr_a.as_bytes(), hdr_b.as_bytes());
+    a.0[..32].copy_from_slice(hdr_a.as_bytes());
+    b.0[..32].copy_from_slice(hdr_b.as_bytes());
+
+    let frame_a = frame_for(&a.0, 96, 64, 0xf001)?;
+    let frame_b = frame_for(&b.0, 96, 64, 0xf001)?;
+    let check = ScreenCheck::ingress(WaitPolicy::Idle, SENDER);
+    let adm_a = wire.screen(&frame_a, &check)?.preflight(&a.0)?;
+    let adm_b = wire.screen(&frame_b, &check)?.preflight(&b.0)?;
+    assert!(adm_a.plain_image().is_none());
+    assert!(adm_b.plain_image().is_none());
+
+    let lease_a = NativeLease::issue_protected(adm_a)?;
+    let lease_b = NativeLease::issue_protected(adm_b)?;
+    assert_eq!(lease_a.verified(), lease_b.verified());
+    assert_eq!(lease_a.span(0), Some(&b"SPAN_ONE"[..]));
+    assert_eq!(lease_a.span(1), Some(&b"SPAN_TWO"[..]));
+    assert_eq!(lease_a.span(2), None);
+    let mut ha = RecordingHasher::default();
+    let mut hb = RecordingHasher::default();
+    lease_a.verified().hash(&mut ha);
+    lease_b.verified().hash(&mut hb);
+    assert_eq!(ha.0, hb.0);
+    assert!(!ha.0.windows(4).any(|w| w == [0x11; 4]) && !hb.0.windows(4).any(|w| w == [0xEE; 4]));
+    assert_same_debug(&lease_a, &lease_a);
+    let _ = lease_a.release(ReturnTiming::Immediate);
+    let _ = lease_b.release(ReturnTiming::Immediate);
     Ok(())
 }
 
@@ -230,6 +358,7 @@ fn errors_display_distinct_non_empty_text() {
         TransmitError::Length,
         TransmitError::ResponseHeader,
     ]);
+    let failed_code = RefusalCode::from_code(UCode::NotFound).unwrap_or(RefusalCode::INTERNAL);
     check(&[
         BorrowError::Tie,
         BorrowError::Membership,
@@ -240,12 +369,23 @@ fn errors_display_distinct_non_empty_text() {
         BorrowError::Unprotected,
         BorrowError::Unscreened,
         BorrowError::ProtectedProfile,
+        BorrowError::PlainProfile,
+        BorrowError::Wire(E2eError::Corrupt),
+        BorrowError::Wire(E2eError::UndeclaredId),
+        BorrowError::Wire(E2eError::IdentityMismatch),
+        BorrowError::Misaddressed,
+        BorrowError::Stale,
+        BorrowError::WrongCall,
+        BorrowError::OuterStatus,
+        BorrowError::NonValueResponse(ReplyOutcome::Failed(failed_code)),
+        BorrowError::NonValueResponse(ReplyOutcome::FinalRefusal(RefusalKind::Duplicate)),
+        BorrowError::NonValueResponse(ReplyOutcome::AdvisoryRefusal(RefusalKind::Contended)),
     ]);
 }
 
 #[test]
 fn refused_transitions_keep_the_state() -> Result<(), Box<dyn Error>> {
-    let wire = wire()?;
+    let wire = wire_for(NativeProfile::Response, 0, 1, Some(&[]), &[])?;
     let egress = |address| TransmitPath::Forwarding {
         address,
         alignment: 8,
@@ -273,7 +413,6 @@ fn refused_transitions_keep_the_state() -> Result<(), Box<dyn Error>> {
         foreign.write_once(&wire, &[0; 48]),
         Err(TransmitError::Capacity)
     );
-    // A response row with a nonzero result but no status or `Length` field.
     let mut bodyless = [0; 48];
     for (index, octet) in bodyless.iter_mut().enumerate() {
         *octet = match index {
@@ -288,7 +427,6 @@ fn refused_transitions_keep_the_state() -> Result<(), Box<dyn Error>> {
     );
     assert_eq!(granted.transmit(), Err(TransmitError::WrongPhase));
 
-    // `granted` survived every refusal above.
     let ready = granted.write_once(&wire, &[0; 48])?;
     assert_eq!(ready.transmit(), Ok(TransmitState::Sent { copies: 1 }));
     assert_eq!(ready.abandon(), Ok(TransmitState::Returned));

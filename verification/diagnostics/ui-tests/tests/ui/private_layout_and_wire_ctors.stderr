@@ -1,46 +1,30 @@
-error[E0451]: fields `size_bytes` and `alignment_bytes` of struct `NativeLayout` are private
-  --> tests/ui/private_layout_and_wire_ctors.rs:9:9
+error: cannot construct `NativeWire` with struct literal syntax due to private fields
+  --> tests/ui/private_layout_and_wire_ctors.rs:17:21
    |
- 8 |     let _bad_layout = NativeLayout {
-   |                       ------------ in this type
- 9 |         size_bytes: 24,
-   |         ^^^^^^^^^^ private field
-10 |         alignment_bytes: 3,
-   |         ^^^^^^^^^^^^^^^ private field
-
-error[E0451]: fields `offset_bytes` and `outer_bytes` of struct `LayoutExtent` are private
-  --> tests/ui/private_layout_and_wire_ctors.rs:13:9
+17 |       let _bad_wire = NativeWire {
+   |                       ^^^^^^^^^^
+18 |           agreed_layout: NativeLayout::new(24, 8).unwrap(),
+   |           ------------------------------------------------ private field
+19 |           route_profile: NativeProfile::Plain,
+   |           ----------------------------------- private field
+20 |           extent_ceiling: ExtentCeiling::V1,
+   |           --------------------------------- private field
+21 |           encoding_raw: 0,
+   |           --------------- private field
+22 | /         access_path: AccessPath::Direct(PeerCompatibility {
+23 | |             writer_level: Some(1),
+24 | |             reader_level: 1,
+25 | |             sharing: SharingMode::OneWay,
+26 | |             service_level: 0,
+27 | |         }),
+   | |__________- private field
+28 |           service: None,
+   |           ------------- private field
+29 | /         writer: WriterRequirement {
+30 | |             fingerprint: 1,
+31 | |             generation: 1,
+32 | |             selector: None,
+33 | |         },
+   | |_________- private field
    |
-12 |     let _bad_extent = LayoutExtent {
-   |                       ------------ in this type
-13 |         offset_bytes: 0,
-   |         ^^^^^^^^^^^^ private field
-14 |         outer_bytes: 24,
-   |         ^^^^^^^^^^^ private field
-
-error[E0451]: field `max_octets` of struct `ExtentCeiling` is private
-  --> tests/ui/private_layout_and_wire_ctors.rs:16:40
-   |
-16 |     let _bad_ceiling = ExtentCeiling { max_octets: 8192 };
-   |                                        ^^^^^^^^^^ private field
-
-error[E0451]: fields `agreed_layout`, `route_profile`, `extent_ceiling`, `encoding_raw`, `access_path`, `service` and `writer` of struct `NativeWire` are private
-  --> tests/ui/private_layout_and_wire_ctors.rs:18:9
-   |
-17 |     let _bad_wire = NativeWire {
-   |                     ---------- in this type
-18 |         agreed_layout: NativeLayout::new(24, 8).unwrap(),
-   |         ^^^^^^^^^^^^^ private field
-19 |         route_profile: NativeProfile::Plain,
-   |         ^^^^^^^^^^^^^ private field
-20 |         extent_ceiling: ExtentCeiling::V1,
-   |         ^^^^^^^^^^^^^^ private field
-21 |         encoding_raw: 0,
-   |         ^^^^^^^^^^^^ private field
-22 |         access_path: AccessPath::Direct(PeerCompatibility {
-   |         ^^^^^^^^^^^ private field
-...
-28 |         service: None,
-   |         ^^^^^^^ private field
-29 |         writer: WriterRequirement {
-   |         ^^^^^^ private field
+   = note: ...and other private fields `covered_spans`, `covered_span_count`, `declared_senders` and `declared_sender_count` that were not provided

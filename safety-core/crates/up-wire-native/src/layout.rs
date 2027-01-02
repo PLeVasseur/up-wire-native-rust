@@ -2,17 +2,24 @@
 //! Agreed layout descriptors, alignment, extent, released spans and the checked native wire.
 //!
 //! Corresponds to `UPProtocol.Spec.Wires.Native` (`Atom`, `width`, `Span`, `offset`, `extent`,
-//! `ordered`, `SetupCause`, `setup`, `matchesWriter`, `valueIdentity`, `precopy`, `preflight`). The
-//! build-time layout derive decides flattening and released span completeness. Both enter as
-//! [`DeclarationCheck`] and [`ReleaseCheck`] evidence, and this crate fixes their precedence.
+//! `ordered`, `SetupCause`, `setup`, `matchesWriter`, `valueIdentity`, `precopy`, `preflight`).
+//! Build-time descriptor agreement and recursive declaration flattening enter as
+//! [`LayoutAgreement`] and [`DeclarationCheck`] Assumption of Use (AoU) evidence; released
+//! meaningful-byte [`FieldSpan`]s and declared sender [`DataId`]s are route configuration data
+//! checked at setup and pre-shifted into Profile 1 [`CoveredSpan`] coordinates.
 
-use crate::arrival::{
-    AdmittedArrival, CallTieCheck, PendingArrival, ScreenCheck, ScreenedArrival, SenderMembership,
-};
+use crate::arrival::{AdmittedArrival, PendingArrival, ScreenCheck, ScreenedArrival};
 use crate::copy_plan::CopyService;
 use crate::lease::BorrowError;
 use crate::profile::{AdmittedExtent, NativeProfile};
 use crate::view::{AccessPath, ArrivalFrame, PayloadPresence, WriterEvidence};
+use up_wire_e2e::{CoveredSpan, DataId};
+
+/// Maximum number of maximally merged released [`FieldSpan`]s stored on one [`NativeWire`].
+pub const MAX_RELEASED_SPANS: usize = 32;
+
+/// Maximum number of declared sender [`DataId`]s stored on one [`NativeWire`].
+pub const MAX_DECLARED_SENDERS: usize = 16;
 
 /// Largest outer extent `E` that a deployment admits on a protected native route.
 ///
@@ -42,13 +49,9 @@ impl ExtentCeiling {
     ///
     /// [`NativeWireError::Extent`] if `max_octets` does not fit the 32-bit native `Length` field.
     pub const fn try_from_u64(max_octets: u64) -> Result<ExtentCeiling, NativeWireError> {
-        if max_octets > 0xffff_ffff {
-            Err(NativeWireError::Extent)
-        } else {
-            let [b0, b1, b2, b3, ..] = max_octets.to_le_bytes();
-            Ok(ExtentCeiling {
-                max_octets: u32::from_le_bytes([b0, b1, b2, b3]),
-            })
+        match u64_to_u32_checked(max_octets) {
+            Some(narrow) => Ok(ExtentCeiling { max_octets: narrow }),
+            None => Err(NativeWireError::Extent),
         }
     }
 
@@ -121,11 +124,11 @@ pub enum NativeWireError {
     Header,
     /// Built type, alignment or recursive placement rejected.
     Layout,
-    /// Encoding identifier not available for the origin.
+    /// Encoding identifier or declared sender list not available for the route.
     Identifier,
     /// A possible protected Value exceeds the deployment [`ExtentCeiling`].
     Extent,
-    /// Missing or inconsistent released span map.
+    /// Missing, unordered, empty (for a non-zero value), or over-capacity released span map.
     Spans,
     /// The direct trust or private copy reservation is not eligible.
     Path,
@@ -133,7 +136,7 @@ pub enum NativeWireError {
     MissingPayload,
     /// Incorrect payload identifier on an unprotected route.
     Encoding,
-    /// Storage or access-path check failed.
+    /// Storage, address-tie, or access-path check failed.
     Storage,
     /// Outer extent outside the admitted set.
     Length,
@@ -190,11 +193,28 @@ pub(crate) const fn usize_to_u64(value: usize) -> u64 {
     value as u64
 }
 
+/// Widens a `u32` to `usize`. Exact because `lib.rs` permits only 32-bit and 64-bit targets.
+#[must_use]
+pub(crate) const fn u32_to_usize(value: u32) -> usize {
+    value as usize
+}
+
 /// Lossless widening from `u32` to `u64` usable in `const fn` without raw casts.
 #[must_use]
 pub(crate) const fn u32_to_u64(value: u32) -> u64 {
     let [b0, b1, b2, b3] = value.to_le_bytes();
     u64::from_le_bytes([b0, b1, b2, b3, 0, 0, 0, 0])
+}
+
+/// Checked narrowing from `u64` to `u32` without raw truncation casts.
+#[must_use]
+pub(crate) const fn u64_to_u32_checked(value: u64) -> Option<u32> {
+    if value > 0xffff_ffff {
+        None
+    } else {
+        let [b0, b1, b2, b3, ..] = value.to_le_bytes();
+        Some(u32::from_le_bytes([b0, b1, b2, b3]))
+    }
 }
 
 /// True iff `value` is a nonzero power of two (`0 < value && (value & (value - 1)) == 0`).
@@ -330,6 +350,13 @@ impl LayoutExtent {
 }
 
 /// Whether the agreed descriptor equals the independent local build descriptor.
+///
+/// # Assumption of Use (AoU)
+///
+/// This is asserted per-route setup evidence supplied by the build/configuration pipeline:
+/// `up-wire-native` is `#![no_std]` and has no runtime compiler-ABI reflection, so the
+/// integrator is responsible for asserting `Matching` only when the local compiled Rust/C type
+/// descriptor agrees bit-for-bit with the deployed route specification.
 #[must_use]
 #[derive(Copy, Clone)]
 #[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
@@ -341,6 +368,14 @@ pub enum LayoutAgreement {
 }
 
 /// Whether the recursive declaration flattens into checked leaves (`Native.flatten`).
+///
+/// # Assumption of Use (AoU)
+///
+/// This is asserted per-route setup evidence supplied by the build/configuration pipeline:
+/// `up-wire-native` verifies the released [`FieldSpan`] list's ordering, containment, and
+/// non-emptiness directly at setup, while relying on the integrator's build-time check to
+/// attest that the recursive type declaration flattens cleanly into scalar leaves whose readable
+/// byte set matches `LayoutEvidence::spans`.
 #[must_use]
 #[derive(Copy, Clone)]
 #[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
@@ -349,19 +384,6 @@ pub enum DeclarationCheck {
     Flattened,
     /// The recursive declaration is rejected.
     Rejected,
-}
-
-/// Released protection record relative to the checked leaves (`Native.complete`).
-#[must_use]
-#[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
-pub enum ReleaseCheck {
-    /// The release is bound to this agreed, encoding and profile with exact span coverage.
-    Complete,
-    /// No release is recorded.
-    Missing,
-    /// A release is recorded but does not agree with the checked leaves.
-    Inconsistent,
 }
 
 /// State of the deployment's shared identifier registry (`Rpc.Deployment`).
@@ -378,19 +400,31 @@ pub enum RegistryState {
     Invalid,
 }
 
-/// Agreed value layout with the build-time evidence for it.
+/// Agreed value layout with its per-route build-time AoU evidence and released field spans.
+///
+/// # Assumption of Use (AoU)
+///
+/// [`LayoutAgreement`] and [`DeclarationCheck`] are asserted per-route setup evidence from the
+/// build/configuration pipeline. On protected routes (`Topic`, `Request`, `Response`),
+/// `spans` carries the actual value-relative [`FieldSpan`]s (`0..value.size()`), which
+/// [`NativeWire::setup`] checks directly and pre-shifts by `value_offset(header_len) - header_len`
+/// into post-header [`CoveredSpan`] coordinates for Profile 1 multi-span CRC-64/XZ verification.
 #[must_use]
 #[derive(Copy, Clone)]
 #[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
-pub struct LayoutEvidence {
+pub struct LayoutEvidence<'s> {
     /// Agreed value size and alignment.
     pub value: NativeLayout,
-    /// Agreed descriptor versus the local build descriptor.
+    /// Asserted descriptor agreement versus the local build descriptor (AoU).
     pub agreement: LayoutAgreement,
-    /// Recursive declaration check.
+    /// Asserted recursive declaration flattening check (AoU).
     pub declaration: DeclarationCheck,
-    /// Released span record check. Not consulted on a plain route.
-    pub release: ReleaseCheck,
+    /// Released meaningful-byte spans relative to the start of the native value (`0..value.size()`).
+    ///
+    /// Required on protected routes (`None`, unordered spans, empty spans for `value.size() > 0`,
+    /// or more than [`MAX_RELEASED_SPANS`] entries are refused with [`NativeWireError::Spans`]).
+    /// Not consulted on [`NativeProfile::Plain`].
+    pub spans: Option<&'s [FieldSpan]>,
 }
 
 /// Agreed encoding identifier with the registry that must select it on a protected route.
@@ -431,24 +465,28 @@ pub struct WriterRequirement {
 
 /// Typed setup request for one native route (`Native.Agreement`).
 ///
-/// There is no `Default`: every group is evidence that the deployment has to supply.
+/// There is no `Default`: every group is route configuration data that the deployment supplies.
 #[must_use]
 // Over 64 bytes, so it is not `Copy`. Only callers clone it, and cloning its options would add an
 // external axiom to the proof model.
 #[cfg_attr(not(charon), derive(Clone, Debug, PartialEq, Eq))]
-pub struct WireSetup {
+pub struct WireSetup<'s> {
     /// Route header family.
     pub route: NativeProfile,
     /// Largest protected outer extent of the deployment profile.
     pub ceiling: ExtentCeiling,
-    /// Agreed value layout and its build evidence.
-    pub value_layout: LayoutEvidence,
+    /// Agreed value layout, AoU build evidence, and released field spans.
+    pub value_layout: LayoutEvidence<'s>,
     /// Agreed encoding identifier and its registry.
     pub encoding: EncodingEvidence,
     /// Setup-fixed access path.
     pub access: AccessEvidence,
     /// Writer identity required of every Value.
     pub writer: WriterRequirement,
+    /// Declared sender numerical [`DataId`]s permitted on a protected route (`E2E.member` /
+    /// `E2E.Numbers.declared`). Ignored on [`NativeProfile::Plain`]. At most
+    /// [`MAX_DECLARED_SENDERS`] entries.
+    pub declared_senders: &'s [DataId],
 }
 
 /// A native route whose agreement passed setup; the only source of native admission.
@@ -464,6 +502,10 @@ pub struct NativeWire {
     access_path: AccessPath,
     service: Option<CopyService>,
     writer: WriterRequirement,
+    covered_spans: [CoveredSpan; MAX_RELEASED_SPANS],
+    covered_span_count: usize,
+    declared_senders: [DataId; MAX_DECLARED_SENDERS],
+    declared_sender_count: usize,
 }
 
 const fn identifier_refused(header: u32, encoding: u16, registry: RegistryState) -> bool {
@@ -479,58 +521,172 @@ const fn identifier_refused(header: u32, encoding: u16, registry: RegistryState)
     }
 }
 
+/// Pure read-only check that every value-relative span shifts cleanly by `gap_usize` without
+/// `usize` overflow.
+fn spans_shift_in_bounds(gap_usize: usize, spans: &[FieldSpan]) -> bool {
+    let mut idx: usize = 0;
+    while let Some(span) = spans.get(idx) {
+        let len = u32_to_usize(span.size);
+        let shifted = match gap_usize.checked_add(u32_to_usize(span.offset)) {
+            Some(off) => off,
+            None => return false,
+        };
+        if shifted.checked_add(len).is_none() {
+            return false;
+        }
+        idx = idx.saturating_add(1);
+    }
+    true
+}
+
+/// Write pre-shifted [`CoveredSpan`]s into `dest` (`0..spans.len()`).
+fn write_shifted_spans(dest: &mut [CoveredSpan], gap_usize: usize, spans: &[FieldSpan]) {
+    let mut idx: usize = 0;
+    while let Some(span) = spans.get(idx) {
+        if let Some(slot) = dest.get_mut(idx) {
+            *slot = CoveredSpan {
+                offset: gap_usize.saturating_add(u32_to_usize(span.offset)),
+                len: u32_to_usize(span.size),
+            };
+        }
+        idx = idx.saturating_add(1);
+    }
+}
+
+/// Copy declared sender [`DataId`]s into `dest` (`0..senders.len()`).
+fn write_declared_senders(dest: &mut [DataId], senders: &[DataId]) {
+    let mut idx: usize = 0;
+    while let Some(&sender) = senders.get(idx) {
+        if let Some(slot) = dest.get_mut(idx) {
+            *slot = sender;
+        }
+        idx = idx.saturating_add(1);
+    }
+}
+
+/// Validate optional value-relative [`FieldSpan`]s (`0..value.size()`) and return the
+/// pre-shift offset `gap = value_offset - header` in `usize` (`frame[header..]`).
+fn check_preshift_gap(
+    value: &NativeLayout,
+    header: u32,
+    spans_opt: Option<&[FieldSpan]>,
+) -> Result<usize, NativeWireError> {
+    let spans = match spans_opt {
+        Some(spans) => spans,
+        None => return Err(NativeWireError::Spans),
+    };
+    if spans.len() > MAX_RELEASED_SPANS || !value.spans_ordered(spans) {
+        return Err(NativeWireError::Spans);
+    }
+    if value.size() > 0 && spans.is_empty() {
+        return Err(NativeWireError::Spans);
+    }
+    let gap_u64 = value
+        .value_offset(header)
+        .saturating_sub(u32_to_u64(header));
+    let gap_u32 = match u64_to_u32_checked(gap_u64) {
+        Some(gap) => gap,
+        None => return Err(NativeWireError::Spans),
+    };
+    let gap_usize = u32_to_usize(gap_u32);
+    if !spans_shift_in_bounds(gap_usize, spans) {
+        return Err(NativeWireError::Spans);
+    }
+    Ok(gap_usize)
+}
+
+/// Write pre-shifted [`CoveredSpan`]s into `dest` from an optional span slice, returning count.
+fn fill_shifted_spans(
+    dest: &mut [CoveredSpan],
+    gap_usize: usize,
+    spans_opt: Option<&[FieldSpan]>,
+) -> usize {
+    match spans_opt {
+        Some(spans) => {
+            write_shifted_spans(dest, gap_usize, spans);
+            spans.len()
+        }
+        None => 0,
+    }
+}
+
 impl NativeWire {
     /// Validate a released layout agreement in the specified precedence (`Native.setup`).
+    ///
+    /// On protected routes (`Topic`, `Request`, `Response`), checks the released value-relative
+    /// [`FieldSpan`] list and pre-shifts every span by `value_offset(header_len) - header_len`
+    /// into post-header [`CoveredSpan`] coordinates for Profile 1 multi-span verification.
     ///
     /// # Errors
     ///
     /// Returns the first failing [`NativeWireError`] cause among `Header`, `Layout`,
     /// `Identifier`, `Extent`, `Path`, `Layout` (declaration) and `Spans`.
-    pub fn setup(request: &WireSetup) -> Result<NativeWire, NativeWireError> {
-        let header = request.route.header_len();
-        let extent = request.value_layout.value.extent(header);
+    pub fn setup(request: &WireSetup<'_>) -> Result<NativeWire, NativeWireError> {
+        let route = request.route;
+        let ceiling = request.ceiling;
+        let value = request.value_layout.value;
+        let agreement = request.value_layout.agreement;
+        let declaration = request.value_layout.declaration;
+        let encoding = request.encoding;
+        let access_path = request.access.path;
+        let copy_service = request.access.copy_service;
+        let writer = request.writer;
+        let header = route.header_len();
+        let extent = value.extent(header);
         if !NativeProfile::is_supported_header(u64::from(header)) {
             return Err(NativeWireError::Header);
         }
-        if !matches!(request.value_layout.agreement, LayoutAgreement::Matching)
-            || request.value_layout.value.alignment() == 0
-        {
+        if !matches!(agreement, LayoutAgreement::Matching) || value.alignment() == 0 {
             return Err(NativeWireError::Layout);
         }
-        if identifier_refused(
-            header,
-            request.encoding.encoding_id,
-            request.encoding.registry,
-        ) {
+        if identifier_refused(header, encoding.encoding_id, encoding.registry) {
             return Err(NativeWireError::Identifier);
         }
-        if header != 0 && extent.exceeds_ceiling(request.ceiling) {
+        if header != 0 && request.declared_senders.len() > MAX_DECLARED_SENDERS {
+            return Err(NativeWireError::Identifier);
+        }
+        if header != 0 && extent.exceeds_ceiling(ceiling) {
             return Err(NativeWireError::Extent);
         }
-        if !request.access.path.is_eligible(
-            &request.value_layout.value,
-            header,
-            request.access.copy_service,
-        ) {
+        if !access_path.is_eligible(&value, header, copy_service) {
             return Err(NativeWireError::Path);
         }
-        if matches!(request.value_layout.declaration, DeclarationCheck::Rejected)
-            || !is_power_of_two_u32(request.value_layout.value.alignment())
+        if matches!(declaration, DeclarationCheck::Rejected)
+            || !is_power_of_two_u32(value.alignment())
         {
             return Err(NativeWireError::Layout);
         }
-        if header != 0 && !matches!(request.value_layout.release, ReleaseCheck::Complete) {
-            return Err(NativeWireError::Spans);
+        let gap_usize = if header != 0 {
+            match check_preshift_gap(&value, header, request.value_layout.spans) {
+                Ok(gap) => gap,
+                Err(why) => return Err(why),
+            }
+        } else {
+            0
+        };
+        let mut wire = NativeWire {
+            agreed_layout: value,
+            route_profile: route,
+            extent_ceiling: ceiling,
+            encoding_raw: encoding.encoding_id,
+            access_path,
+            service: copy_service,
+            writer,
+            covered_spans: [CoveredSpan { offset: 0, len: 0 }; MAX_RELEASED_SPANS],
+            covered_span_count: 0,
+            declared_senders: [DataId::new(0); MAX_DECLARED_SENDERS],
+            declared_sender_count: 0,
+        };
+        if header != 0 {
+            wire.covered_span_count = fill_shifted_spans(
+                &mut wire.covered_spans,
+                gap_usize,
+                request.value_layout.spans,
+            );
+            write_declared_senders(&mut wire.declared_senders, request.declared_senders);
+            wire.declared_sender_count = request.declared_senders.len();
         }
-        Ok(NativeWire {
-            agreed_layout: request.value_layout.value,
-            route_profile: request.route,
-            extent_ceiling: request.ceiling,
-            encoding_raw: request.encoding.encoding_id,
-            access_path: request.access.path,
-            service: request.access.copy_service,
-            writer: request.writer,
-        })
+        Ok(wire)
     }
 
     /// Agreed layout of the route.
@@ -561,6 +717,46 @@ impl NativeWire {
     #[must_use = "the access path is the only result"]
     pub const fn access(&self) -> AccessPath {
         self.access_path
+    }
+
+    /// Pre-shifted Profile 1 [`CoveredSpan`]s relative to the start of the post-header payload
+    /// (`frame[header_len..]`).
+    ///
+    /// On a protected route, each entry equals the route's value-relative [`FieldSpan`] shifted
+    /// forward by the alignment gap `value_offset(header_len) - header_len`, so
+    /// `E2eProfile1::{protect_origin_spans, protect_reply_spans, verify_spans}` covers the exact
+    /// meaningful value octets with zero payload flattening and zero unverified gap bytes.
+    /// Empty on [`NativeProfile::Plain`] or zero-size values.
+    #[must_use]
+    pub fn covered_spans(&self) -> &[CoveredSpan] {
+        match self.covered_spans.get(..self.covered_span_count) {
+            Some(spans) => spans,
+            None => &[],
+        }
+    }
+
+    /// Declared sender numerical [`DataId`]s configured for this route. Empty on
+    /// [`NativeProfile::Plain`].
+    #[must_use]
+    pub fn declared_senders(&self) -> &[DataId] {
+        match self.declared_senders.get(..self.declared_sender_count) {
+            Some(senders) => senders,
+            None => &[],
+        }
+    }
+
+    /// True iff `sender` appears in [`Self::declared_senders`] (`E2E.member`).
+    #[must_use]
+    pub fn is_declared_sender(&self, sender: DataId) -> bool {
+        let declared = self.declared_senders();
+        let mut idx: usize = 0;
+        while let Some(entry) = declared.get(idx) {
+            if entry.raw == sender.raw {
+                return true;
+            }
+            idx = idx.saturating_add(1);
+        }
+        false
     }
 
     /// The complete layout and ABI compare even when optional selectors agree
@@ -614,32 +810,45 @@ impl NativeWire {
     ///
     /// * On [`NativeProfile::Plain`]: checks `event_ok`. Payload presence and encoding identifier
     ///   are checked once inside [`ScreenedArrival::precopy`].
-    /// * On [`NativeProfile::Topic`] and [`NativeProfile::Request`]: checks declared sender
-    ///   membership, then `event_ok`, then the single common protection screen
-    ///   (`frame.presence == Present && frame.encoding_id == self.encoding_id()`).
-    /// * On [`NativeProfile::Response`]: checks call tenure correlation, then declared sender
-    ///   membership, then the wall-clock, response-age and operation `timeVerdict`, then the
+    /// * On [`NativeProfile::Topic`] and [`NativeProfile::Request`]: checks that `check.sender`
+    ///   is present and in [`Self::declared_senders`], then `event_ok`, then the single common
+    ///   protection screen (`frame.presence() == Present && frame.encoding_id() == self.encoding_id()`).
+    /// * On [`NativeProfile::Response`]: checks live call tenure correlation
+    ///   (`PendingCall::correlates`), then `check.sender` membership in [`Self::declared_senders`],
+    ///   then the wall-clock, call deadline, response-age and operation `timeVerdict`, then the
     ///   single common protection screen.
     ///
     /// # Errors
     ///
     /// Returns the first failing [`BorrowError`] in pinned gate order:
     /// `Tie`, `Membership`, `Clock`, `Deadline`, `ResponseAge`, `Operation`, or `Unprotected`.
-    pub const fn screen<'a>(
+    pub fn screen<'a, 'f>(
         &'a self,
-        frame: &'a ArrivalFrame,
+        frame: &'f ArrivalFrame,
         check: &ScreenCheck,
-    ) -> Result<ScreenedArrival<'a>, BorrowError> {
+    ) -> Result<ScreenedArrival<'a, 'f>, BorrowError> {
         match self.route_profile {
             NativeProfile::Plain => {
                 if !self.route_profile.event_ok(&check.wait) {
                     return Err(BorrowError::Deadline);
                 }
+                Ok(ScreenedArrival {
+                    wire: self,
+                    frame,
+                    expected_sender: None,
+                    reply: None,
+                })
             }
             NativeProfile::Topic | NativeProfile::Request => {
-                if !matches!(check.sender, SenderMembership::Declared) {
-                    return Err(BorrowError::Membership);
-                }
+                let expected = match check.sender {
+                    Some(sender) => {
+                        if !self.is_declared_sender(sender) {
+                            return Err(BorrowError::Membership);
+                        }
+                        sender
+                    }
+                    None => return Err(BorrowError::Membership),
+                };
                 if !self.route_profile.event_ok(&check.wait) {
                     return Err(BorrowError::Deadline);
                 }
@@ -648,24 +857,47 @@ impl NativeWire {
                 {
                     return Err(BorrowError::Unprotected);
                 }
+                Ok(ScreenedArrival {
+                    wire: self,
+                    frame,
+                    expected_sender: Some(expected),
+                    reply: None,
+                })
             }
             NativeProfile::Response => {
-                if !matches!(check.call_tie, CallTieCheck::Matched) {
-                    return Err(BorrowError::Tie);
-                }
-                if !matches!(check.sender, SenderMembership::Declared) {
-                    return Err(BorrowError::Membership);
-                }
+                let (call_deadline, response_created, response_ttl, reply) = match &check.response {
+                    Some(resp) => {
+                        if !resp.call.correlates(resp.observed) {
+                            return Err(BorrowError::Tie);
+                        }
+                        (
+                            resp.call.deadline,
+                            resp.response_created,
+                            resp.response_ttl,
+                            resp.call.reply,
+                        )
+                    }
+                    None => return Err(BorrowError::Tie),
+                };
+                let expected = match check.sender {
+                    Some(sender) => {
+                        if !self.is_declared_sender(sender) {
+                            return Err(BorrowError::Membership);
+                        }
+                        sender
+                    }
+                    None => return Err(BorrowError::Membership),
+                };
                 let now = match check.wait.wall_reading() {
                     Some(now) => now,
                     None => return Err(BorrowError::Clock),
                 };
-                if now > check.call_deadline {
+                if now > call_deadline {
                     return Err(BorrowError::Deadline);
                 }
-                if let Some(ttl) = check.response_ttl {
+                if let Some(ttl) = response_ttl {
                     if ttl > 0 {
-                        let aged = match check.response_created {
+                        let aged = match response_created {
                             None => true,
                             Some(created) => match created.checked_add(ttl) {
                                 Some(expires_at) => expires_at < now,
@@ -685,16 +917,23 @@ impl NativeWire {
                 {
                     return Err(BorrowError::Unprotected);
                 }
+                Ok(ScreenedArrival {
+                    wire: self,
+                    frame,
+                    expected_sender: Some(expected),
+                    reply: Some(reply),
+                })
             }
         }
-        Ok(ScreenedArrival { wire: self, frame })
     }
 
-    pub(crate) fn precopy_inner<'a>(
+    pub(crate) fn precopy_inner<'a, 'f>(
         &'a self,
-        frame: &'a ArrivalFrame,
+        frame: &'f ArrivalFrame,
         screened: bool,
-    ) -> Result<PendingArrival<'a>, NativeWireError> {
+        expected_sender: Option<DataId>,
+        reply: Option<up_wire_e2e::ReplyExpectation>,
+    ) -> Result<PendingArrival<'a, 'f>, NativeWireError> {
         if self.route_profile.header_len() == 0 {
             if matches!(frame.presence, PayloadPresence::Absent) {
                 return Err(NativeWireError::MissingPayload);
@@ -727,6 +966,8 @@ impl NativeWire {
             frame,
             extent,
             screened,
+            expected_sender,
+            reply,
         })
     }
 
@@ -735,40 +976,41 @@ impl NativeWire {
     ///
     /// The result carries the admitted descriptor without common-screen proof (`is_screened() ==
     /// false`); use [`NativeWire::screen`] followed by [`ScreenedArrival::precopy`] to authorize a
-    /// [`NativeLease`](crate::NativeLease). Complete it with [`PendingArrival::postcopy`] once the
-    /// payload image is available.
+    /// [`NativeLease`](crate::NativeLease) or [`ProtectedLease`](crate::ProtectedLease). Complete
+    /// it with [`PendingArrival::postcopy`] once the payload image is available.
     ///
     /// # Errors
     ///
     /// Returns `MissingPayload`, `Encoding`, `Storage`, `Length`, or a `value_identity` error.
-    pub fn precopy<'a>(
+    pub fn precopy<'a, 'f>(
         &'a self,
-        frame: &'a ArrivalFrame,
-    ) -> Result<PendingArrival<'a>, NativeWireError> {
-        self.precopy_inner(frame, false)
+        frame: &'f ArrivalFrame,
+    ) -> Result<PendingArrival<'a, 'f>, NativeWireError> {
+        self.precopy_inner(frame, false, None, None)
     }
 
     /// Ordered pre-E2E admission: [`NativeWire::precopy`], then [`PendingArrival::postcopy`] on
     /// the frame's own payload (`Native.preflight`).
     ///
-    /// `payload` must be the whole initialized image that `frame` describes. This is geometry
-    /// admission without common-screen proof (`is_screened() == false`): to issue a
-    /// [`NativeLease`](crate::NativeLease), screen first with [`NativeWire::screen`] and run
-    /// [`ScreenedArrival::preflight`], then use [`crate::NativeLease::issue_plain`] on Plain routes.
-    /// Protected routes also require Profile 1 verification, outside this core.
+    /// `payload` must be the exact initialized image residing at the judged storage address that
+    /// `frame` and `self.access()` describe. This is geometry admission without common-screen
+    /// proof (`is_screened() == false`): to issue a [`NativeLease`](crate::NativeLease) on Plain
+    /// or a [`ProtectedLease`](crate::ProtectedLease) on protected routes, screen first with
+    /// [`NativeWire::screen`] and run [`ScreenedArrival::preflight`].
     ///
     /// # Errors
     ///
     /// Returns the first `precopy` or `postcopy` error. A payload that is shorter or longer than
-    /// [`ArrivalFrame::payload_len`] is [`NativeWireError::Length`].
-    pub fn preflight<'i>(
-        &self,
+    /// [`ArrivalFrame::payload_len`] is [`NativeWireError::Length`]; a detached slice whose
+    /// address does not match the judged storage base is [`NativeWireError::Storage`].
+    pub fn preflight<'a, 'i>(
+        &'a self,
         frame: &ArrivalFrame,
         payload: &'i [u8],
-    ) -> Result<AdmittedArrival<'i>, NativeWireError> {
+    ) -> Result<AdmittedArrival<'a, 'i>, NativeWireError> {
         match self.precopy(frame) {
             Ok(pending) => match pending.postcopy(payload) {
-                Ok(x) => Ok(x),
+                Ok(admitted) => Ok(admitted),
                 Err((_, why)) => Err(why),
             },
             Err(why) => Err(why),

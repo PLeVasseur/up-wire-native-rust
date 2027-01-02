@@ -4,40 +4,95 @@
 //! Corresponds to `UPProtocol.Spec.Wires.Native` (`Screened`, `screened`, `timedReply`,
 //! `assessWithAge`, `postcopy`) and `UPProtocol.Spec.Wires.Rpc` (`screen`, `correlate`,
 //! `timeVerdict`). The specification judges the bytes that the frame itself carries. Here the
-//! image arrives separately, so [`PendingArrival::postcopy`] first requires its length to be
-//! exactly the admitted `P`.
+//! image arrives separately, so [`PendingArrival::postcopy`] requires its length to equal the
+//! admitted `P` and ties its runtime address to the judged storage interval (`frame.base` on
+//! direct routes, `copy.destination` on copy routes).
 
 use crate::layout::{usize_to_u64, NativeLayout, NativeWire, NativeWireError};
 use crate::lease::{StorageKey, WaitPolicy};
 use crate::profile::{AccessBranch, AdmittedExtent, NativeProfile};
 use crate::view::ArrivalFrame;
+use up_wire_e2e::{DataId, ReplyExpectation};
 
-/// Whether the raw source passed exact pre-substitution sender membership (`E2E.member`).
+/// Lifecycle state of an RPC client call checked by [`PendingCall::correlates`]
+/// (`Rpc.Client.openCall` / `Rpc.Client.claimed`).
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
-pub enum SenderMembership {
-    /// Raw source is admitted by the route's declared sender relation.
-    Declared,
-    /// Raw source is absent from the required declared sender relation.
-    Undeclared,
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub enum CallState {
+    /// Call is open and no arrival currently holds its serialization claim.
+    Open,
+    /// Call is open, but another arrival already holds its serialization claim.
+    Claimed,
+    /// Call is closed and accepts no further responses.
+    Closed,
 }
 
-/// Whether a response arrival correlated with a live pending call tenure (`Rpc.correlate`).
+/// Immutable call tenure disambiguating method, request correlation ID, and slot reuse generation
+/// (`Rpc.Tenure`).
 #[must_use]
 #[derive(Copy, Clone)]
-#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
-pub enum CallTieCheck {
-    /// Observed tenure matches the open, unclaimed call on this response route.
-    Matched,
-    /// Tenure mismatch, closed call, wrong route, or claimed call.
-    Unmatched,
+#[cfg_attr(not(charon), derive(Debug, PartialEq, Eq, Hash))]
+pub struct CallTenure {
+    /// Correlated method resource identifier.
+    pub method: u32,
+    /// Request correlation identifier.
+    pub request_id: u64,
+    /// Slot reuse generation.
+    pub generation: u64,
+}
+
+/// Live client-side pending call state checked during [`NativeWire::screen`] on a
+/// [`NativeProfile::Response`] route (`Rpc.Client` / `Rpc.correlate`).
+#[must_use]
+// Over 64 bytes (`ReplyExpectation` carries a 128-bit incarnation), so it is not `Copy`.
+#[cfg_attr(not(charon), derive(Clone, Debug, PartialEq, Eq, Hash))]
+pub struct PendingCall {
+    /// Active tenure of the open call.
+    pub tenure: CallTenure,
+    /// Method resource identifier bound to the response route (`Client.plan.key.resource`).
+    pub route_method: u32,
+    /// Whether the call is open, currently claimed, or closed.
+    pub state: CallState,
+    /// Matched call wall-clock deadline `D` (`Rpc.Client.deadline`).
+    pub deadline: u64,
+    /// Expected Profile 1 reply echo fields (`E2E.Call`) checked after CRC verification.
+    pub reply: ReplyExpectation,
+}
+
+impl PendingCall {
+    /// True iff `observed` matches this open, unclaimed call tenure on the route's method
+    /// (`Rpc.correlate`).
+    #[must_use]
+    pub const fn correlates(&self, observed: CallTenure) -> bool {
+        matches!(self.state, CallState::Open)
+            && observed.method == self.tenure.method
+            && observed.request_id == self.tenure.request_id
+            && observed.generation == self.tenure.generation
+            && self.route_method == self.tenure.method
+    }
+}
+
+/// Response-specific call correlation and age-check inputs for [`ScreenCheck`]
+/// (`Rpc.correlate` / `Rpc.Clocks`).
+#[must_use]
+// Over 64 bytes, so it is not `Copy`.
+#[cfg_attr(not(charon), derive(Clone, Debug, PartialEq, Eq, Hash))]
+pub struct ResponseScreen {
+    /// Active client call state, wall-clock deadline, and expected Profile 1 reply echo.
+    pub call: PendingCall,
+    /// Observed call tenure from the arriving transport metadata.
+    pub observed: CallTenure,
+    /// Validated response creation timestamp, when checked (`Rpc.Clocks.created`).
+    pub response_created: Option<u64>,
+    /// Matched request TTL for response-age validation (`Rpc.Clocks.ttl`).
+    pub response_ttl: Option<u64>,
 }
 
 /// Common pre-admission screen inputs for one arrival (`Native.assessWithAge` / `Rpc.screen`).
 ///
-/// There is no `Default`: callers supply the wait, sender membership and (for responses) call
-/// tenure, call wall-clock deadline and optional response-age inputs explicitly.
+/// There is no `Default`: callers supply the observed wait, expected sender [`DataId`] (for
+/// protected routes), and response call/age data (for [`NativeProfile::Response`]) explicitly.
 #[must_use]
 // Over 64 bytes, so it is not `Copy`. Only callers clone it, and cloning its options would add an
 // external axiom to the proof model.
@@ -45,29 +100,60 @@ pub enum CallTieCheck {
 pub struct ScreenCheck {
     /// Observed acceptance wait (`Native.Wait`).
     pub wait: WaitPolicy,
-    /// Raw sender membership verdict (`E2E.member`). Not consulted on `Plain`.
-    pub sender: SenderMembership,
-    /// Call tenure correlation (`Rpc.correlate`). Consulted on `Response` only.
-    pub call_tie: CallTieCheck,
-    /// Matched call wall-clock deadline `D` (`Rpc.Client.deadline`). Consulted on `Response` only.
-    pub call_deadline: u64,
-    /// Validated response creation timestamp, when checked (`Rpc.Clocks.created`). Consulted on
-    /// `Response` only.
-    pub response_created: Option<u64>,
-    /// Matched request TTL for response-age validation (`Rpc.Clocks.ttl`). Consulted on
-    /// `Response` only.
-    pub response_ttl: Option<u64>,
+    /// Expected numerical [`DataId`] derived from the admitted transport source. Checked against
+    /// [`NativeWire::declared_senders`] on protected routes (`E2E.member`); ignored on `Plain`.
+    pub sender: Option<DataId>,
+    /// Response call tenure, deadline, age inputs, and expected Profile 1 echo. Required on
+    /// `Response`; ignored on `Plain`, `Topic`, and `Request`.
+    pub response: Option<ResponseScreen>,
+}
+
+impl ScreenCheck {
+    /// Construct a [`ScreenCheck`] for an unprotected [`NativeProfile::Plain`] arrival.
+    #[must_use = "pass the screen check to NativeWire::screen"]
+    pub const fn plain(wait: WaitPolicy) -> ScreenCheck {
+        ScreenCheck {
+            wait,
+            sender: None,
+            response: None,
+        }
+    }
+
+    /// Construct a [`ScreenCheck`] for a protected [`NativeProfile::Topic`] or
+    /// [`NativeProfile::Request`] arrival.
+    #[must_use = "pass the screen check to NativeWire::screen"]
+    pub const fn ingress(wait: WaitPolicy, sender: DataId) -> ScreenCheck {
+        ScreenCheck {
+            wait,
+            sender: Some(sender),
+            response: None,
+        }
+    }
+
+    /// Construct a [`ScreenCheck`] for a protected [`NativeProfile::Response`] arrival.
+    #[must_use = "pass the screen check to NativeWire::screen"]
+    pub const fn response(
+        wait: WaitPolicy,
+        sender: DataId,
+        response: ResponseScreen,
+    ) -> ScreenCheck {
+        ScreenCheck {
+            wait,
+            sender: Some(sender),
+            response: Some(response),
+        }
+    }
 }
 
 /// An arrival that passed [`NativeWire::screen`] (`Native.Screened`).
 ///
-/// On a protected route, this token witnesses that call correlation (for responses), raw sender
-/// membership, applicable clocks and the single common protection screen
-/// (`frame.presence == Present && frame.encoding_id == wire.encoding_id()`) all passed. It is
-/// single-use and neither `Copy` nor `Clone`:
+/// On a protected route, this token witnesses that call correlation (for responses), sender
+/// membership against [`NativeWire::declared_senders`], applicable clocks and the single common
+/// protection screen (`frame.presence() == Present && frame.encoding_id() == wire.encoding_id()`)
+/// all passed. It is single-use and neither `Copy` nor `Clone`:
 ///
 /// ```compile_fail,E0382
-/// fn twice(screened: up_wire_native::ScreenedArrival<'_>) {
+/// fn twice(screened: up_wire_native::ScreenedArrival<'_, '_>) {
 ///     let first = screened.precopy();
 ///     let second = screened.precopy();
 ///     drop((first, second));
@@ -75,20 +161,23 @@ pub struct ScreenCheck {
 /// ```
 #[must_use = "a screened arrival still needs native admission"]
 #[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
-pub struct ScreenedArrival<'a> {
+pub struct ScreenedArrival<'a, 'f> {
     pub(crate) wire: &'a NativeWire,
-    pub(crate) frame: &'a ArrivalFrame,
+    pub(crate) frame: &'f ArrivalFrame,
+    pub(crate) expected_sender: Option<DataId>,
+    pub(crate) reply: Option<ReplyExpectation>,
 }
 
-impl<'a> ScreenedArrival<'a> {
+impl<'a, 'f> ScreenedArrival<'a, 'f> {
     /// Ordered pre-copy native admission carrying the common-screen proof (`Native.inspectArrival`
     /// -> `Native.precopy`). Does not repeat the protected encoding identifier comparison.
     ///
     /// # Errors
     ///
     /// Returns the first failing [`NativeWireError`] from native pre-copy admission.
-    pub fn precopy(self) -> Result<PendingArrival<'a>, NativeWireError> {
-        self.wire.precopy_inner(self.frame, true)
+    pub fn precopy(self) -> Result<PendingArrival<'a, 'f>, NativeWireError> {
+        self.wire
+            .precopy_inner(self.frame, true, self.expected_sender, self.reply)
     }
 
     /// Ordered screened pre-E2E native admission: [`ScreenedArrival::precopy`], then
@@ -97,14 +186,52 @@ impl<'a> ScreenedArrival<'a> {
     /// # Errors
     ///
     /// Returns the first `precopy` or `postcopy` [`NativeWireError`].
-    pub fn preflight<'i>(self, payload: &'i [u8]) -> Result<AdmittedArrival<'i>, NativeWireError> {
+    pub fn preflight<'i>(
+        self,
+        payload: &'i [u8],
+    ) -> Result<AdmittedArrival<'a, 'i>, NativeWireError> {
         match self.precopy() {
             Ok(pending) => match pending.postcopy(payload) {
-                Ok(x) => Ok(x),
+                Ok(admitted) => Ok(admitted),
                 Err((_, why)) => Err(why),
             },
             Err(why) => Err(why),
         }
+    }
+}
+
+/// Checks that `image` resides at the expected judged storage base address and lies completely
+/// within `[expected_base, expected_base + expected_capacity]`.
+///
+/// # Formal Verification Boundary (`UNPROVED_IN_AENEAS`)
+///
+/// Under `#[cfg(charon)]`, raw pointer address inspection (`<[u8]>::as_ptr().addr()`) is outside
+/// Aeneas's pure functional memory model (`UNPROVED_IN_AENEAS`); the Lean model proves the
+/// non-zero base, non-wrapping enclosing range, and `image.len() <= expected_capacity` checks,
+/// while runtime builds additionally enforce exact address equality against `expected_base` and
+/// containment in `[expected_base, expected_base + expected_capacity]`.
+fn image_matches_judged_storage(expected_base: u64, expected_capacity: u64, image: &[u8]) -> bool {
+    let len = usize_to_u64(image.len());
+    let expected_end = match expected_base.checked_add(expected_capacity) {
+        Some(stop) => stop,
+        None => return false,
+    };
+    if expected_base == 0 || len > expected_capacity {
+        return false;
+    }
+    #[cfg(not(charon))]
+    {
+        let actual_base = usize_to_u64(image.as_ptr().addr());
+        let actual_end = match actual_base.checked_add(len) {
+            Some(stop) => stop,
+            None => return false,
+        };
+        actual_base == expected_base && actual_end <= expected_end
+    }
+    #[cfg(charon)]
+    {
+        let _ = expected_end;
+        true
     }
 }
 
@@ -118,7 +245,7 @@ impl<'a> ScreenedArrival<'a> {
 /// It is neither `Copy` nor `Clone`:
 ///
 /// ```compile_fail,E0382
-/// fn twice(pending: up_wire_native::PendingArrival<'_>) {
+/// fn twice(pending: up_wire_native::PendingArrival<'_, '_>) {
 ///     let first = pending;
 ///     let second = pending;
 ///     drop((first, second));
@@ -126,14 +253,16 @@ impl<'a> ScreenedArrival<'a> {
 /// ```
 #[must_use = "an admitted descriptor still needs its payload image"]
 #[cfg_attr(not(charon), derive(Debug, PartialEq, Eq))]
-pub struct PendingArrival<'a> {
+pub struct PendingArrival<'a, 'f> {
     pub(crate) wire: &'a NativeWire,
-    pub(crate) frame: &'a ArrivalFrame,
+    pub(crate) frame: &'f ArrivalFrame,
     pub(crate) extent: AdmittedExtent,
     pub(crate) screened: bool,
+    pub(crate) expected_sender: Option<DataId>,
+    pub(crate) reply: Option<ReplyExpectation>,
 }
 
-impl PendingArrival<'_> {
+impl<'a, 'f> PendingArrival<'a, 'f> {
     /// Classification of the outer extent `P`. It fixes whether a copy route stages the header
     /// or copies the payload.
     #[must_use = "the admitted extent is the only result"]
@@ -151,7 +280,7 @@ impl PendingArrival<'_> {
     ///
     /// ```compile_fail,E0382
     /// use up_wire_native::*;
-    /// fn again(p: PendingArrival<'_>, image: &[u8]) {
+    /// fn again(p: PendingArrival<'_, '_>, image: &[u8]) {
     ///     if let Ok(a) = p.postcopy(image) {
     ///         let _ = NativeLease::issue_plain(a);
     ///         let _ = p.postcopy(image);
@@ -161,7 +290,7 @@ impl PendingArrival<'_> {
     ///
     /// ```compile_fail,E0382
     /// use up_wire_native::*;
-    /// fn corrected(p: PendingArrival<'_>, short: &[u8], full: &[u8]) {
+    /// fn corrected(p: PendingArrival<'_, '_>, short: &[u8], full: &[u8]) {
     ///     if let Err((retry, NativeWireError::Length)) = p.postcopy(short) {
     ///         if let Ok(_a) = retry.postcopy(full) {
     ///             let _ = retry.postcopy(full);
@@ -170,19 +299,28 @@ impl PendingArrival<'_> {
     /// }
     /// ```
     ///
-    /// Post-copy admission on the judged image: the carried classification selects the branch and
-    /// an equal-extent Value passes the identity rule once (`Native.postcopy`).
+    /// Post-copy admission on the judged image: enforces exact length `P`, ties `image`'s runtime
+    /// address to the judged storage interval (`frame.base()` on direct routes,
+    /// `copy.destination` on copy routes), selects the branch, and checks
+    /// [`NativeWire::value_identity`] once for an equal-extent Value (`Native.postcopy`).
     ///
     /// # Errors
     ///
-    /// [`NativeWireError::Length`] if `image` is not exactly [`ArrivalFrame::payload_len`] octets,
-    /// then a [`NativeWire::value_identity`] error for an equal-extent Value.
+    /// * [`NativeWireError::Length`] if `image` is not exactly [`ArrivalFrame::payload_len`] octets
+    ///   (or shorter than 48 octets on response header/equal-extent branches).
+    /// * [`NativeWireError::Storage`] if `image`'s address does not match the judged storage base
+    ///   or exceeds its enclosing capacity, or if equal-extent Value alignment fails.
+    /// * [`NativeWireError::Writer`] if equal-extent Value writer evidence fails.
     pub fn postcopy<'i>(
         self,
         image: &'i [u8],
-    ) -> Result<AdmittedArrival<'i>, (Self, NativeWireError)> {
+    ) -> Result<AdmittedArrival<'a, 'i>, (Self, NativeWireError)> {
         if usize_to_u64(image.len()) != self.frame.payload_len {
             return Err((self, NativeWireError::Length));
+        }
+        let (expected_base, expected_capacity) = self.wire.access().judged_storage(self.frame);
+        if !image_matches_judged_storage(expected_base, expected_capacity, image) {
+            return Err((self, NativeWireError::Storage));
         }
         let extent = self.extent;
         let branch = match extent.branch(image) {
@@ -195,52 +333,69 @@ impl PendingArrival<'_> {
             }
         }
         Ok(AdmittedArrival {
+            wire: self.wire,
             image,
             branch,
             lease_key: StorageKey::for_frame(self.frame, &self.wire.access()),
-            agreed_layout: self.wire.layout(),
-            route_profile: self.wire.profile(),
             screened: self.screened,
+            expected_sender: self.expected_sender,
+            reply: self.reply,
         })
     }
 }
 
-/// A payload image that passed native admission, bound to its storage, layout, profile and branch.
+/// A payload image that passed native admission, bound to its route, storage, layout, profile
+/// and branch.
 ///
 /// Only [`PendingArrival::postcopy`], [`NativeWire::preflight`] and [`ScreenedArrival::preflight`]
-/// build one. Only a Plain arrival produced through [`NativeWire::screen`] can authorize
-/// [`NativeLease::issue_plain`](crate::NativeLease::issue_plain). It is admission evidence and not custody:
-/// admitting the same frame again yields equal evidence, so the deployment's own ledger decides
-/// who holds the one physical loan. `Debug` prints the image length only, because a payload may
-/// carry a credential.
+/// build one. On protected routes (`Topic`, `Request`, `Response`), **no payload or value slice is
+/// exposed prior to Profile 1 verification**: [`Self::plain_image`] returns `None`, and callers
+/// must verify CRC-64/XZ and identity through
+/// [`NativeLease::issue_protected`](crate::NativeLease::issue_protected) to obtain verified span
+/// slices on a [`ProtectedLease`](crate::ProtectedLease).
 ///
-/// It is neither `Copy` nor `Clone`. [`crate::NativeLease::issue_plain`] consumes it even on refusal.
+/// Implements neither `Copy`, `Clone`, `PartialEq`, `Eq`, nor `Hash` (comparing unverified raw
+/// octets would inspect unverified payload and padding bytes). `Debug` prints the image length
+/// only, because a payload may carry a credential.
 ///
 /// ```compile_fail,E0382
 /// use up_wire_native::*;
-/// fn twice(arrival: AdmittedArrival<'_>) {
+/// fn twice(arrival: AdmittedArrival<'_, '_>) {
 ///     let first = NativeLease::issue_plain(arrival);
 ///     let second = NativeLease::issue_plain(arrival);
 ///     drop((first, second));
 /// }
 /// ```
 #[must_use = "admission alone does not authorize protected access"]
-#[cfg_attr(not(charon), derive(PartialEq, Eq))]
-pub struct AdmittedArrival<'i> {
-    image: &'i [u8],
-    branch: AccessBranch,
+pub struct AdmittedArrival<'a, 'i> {
+    pub(crate) wire: &'a NativeWire,
+    pub(crate) image: &'i [u8],
+    pub(crate) branch: AccessBranch,
     pub(crate) lease_key: StorageKey,
-    pub(crate) agreed_layout: NativeLayout,
-    pub(crate) route_profile: NativeProfile,
     pub(crate) screened: bool,
+    pub(crate) expected_sender: Option<DataId>,
+    pub(crate) reply: Option<ReplyExpectation>,
 }
 
-impl<'i> AdmittedArrival<'i> {
-    /// The whole admitted image: header, alignment gap and value. On a protected route these
-    /// octets are unverified until the wire profile has accepted them.
+impl<'a, 'i> AdmittedArrival<'a, 'i> {
+    /// Borrow the admitted image on an unprotected [`NativeProfile::Plain`] route.
+    ///
+    /// Always returns `None` on protected routes (`Topic`, `Request`, `Response`) to enforce the
+    /// no-value-view-before-CRC rule; consume this arrival with
+    /// [`crate::NativeLease::issue_protected`] to verify Profile 1 CRC-64/XZ and identity and
+    /// read verified field spans from the resulting [`crate::ProtectedLease`].
     #[must_use]
-    pub const fn image(&self) -> &'i [u8] {
-        self.image
+    pub const fn plain_image(&self) -> Option<&'i [u8]> {
+        match self.wire.profile() {
+            NativeProfile::Plain => Some(self.image),
+            NativeProfile::Topic | NativeProfile::Request | NativeProfile::Response => None,
+        }
+    }
+
+    /// Length in octets of the admitted image (metadata only; exposes no payload octets).
+    #[must_use]
+    pub const fn image_len(&self) -> usize {
+        self.image.len()
     }
 
     /// Access branch selected for the image.
@@ -258,19 +413,19 @@ impl<'i> AdmittedArrival<'i> {
     /// Agreed layout of the value inside the image.
     #[must_use = "the agreed layout is the only result"]
     pub const fn layout(&self) -> NativeLayout {
-        self.agreed_layout
+        self.wire.layout()
     }
 
     /// Fixed wire header length `H` at the front of the image.
     #[must_use]
     pub const fn header_len(&self) -> u32 {
-        self.route_profile.header_len()
+        self.wire.profile().header_len()
     }
 
     /// Route header family that admitted the image.
     #[must_use = "the route profile is the only result"]
     pub const fn profile(&self) -> NativeProfile {
-        self.route_profile
+        self.wire.profile()
     }
 
     /// True iff this arrival passed [`NativeWire::screen`] before native admission.
@@ -281,15 +436,15 @@ impl<'i> AdmittedArrival<'i> {
 }
 
 #[cfg(not(charon))]
-impl core::fmt::Debug for AdmittedArrival<'_> {
+impl core::fmt::Debug for AdmittedArrival<'_, '_> {
     #[inline]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("AdmittedArrival")
             .field("image_len", &self.image.len())
             .field("branch", &self.branch)
             .field("lease_key", &self.lease_key)
-            .field("agreed_layout", &self.agreed_layout)
-            .field("route_profile", &self.route_profile)
+            .field("agreed_layout", &self.wire.layout())
+            .field("route_profile", &self.wire.profile())
             .field("screened", &self.screened)
             .finish()
     }

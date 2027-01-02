@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Standalone cargo-deny policy for the `binding-interop` diagnostic lane.
-# Permits ONLY the pinned `PLeVasseur/up-rust` git source and ZERO crates.io crates.
-# Keeps `safety-core/` and root `deny.toml` completely untouched.
+# Permits ONLY the pinned `PLeVasseur/up-rust` and `PLeVasseur/up-wire-e2e-rust`
+# git sources and ZERO crates.io crates.
 
 [graph]
 all-features = true
@@ -35,4 +35,5 @@ unknown-git = "deny"
 allow-registry = []
 allow-git = [
     "https://github.com/PLeVasseur/up-rust",
+    "https://github.com/PLeVasseur/up-wire-e2e-rust",
 ]

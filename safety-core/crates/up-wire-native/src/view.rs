@@ -5,7 +5,8 @@
 //! `eligiblePath`, `Writer`, `Frame`, `storageOK`, `judgedAddress`, `permitted`).
 
 use crate::copy_plan::{CopyPreparation, CopyService};
-use crate::layout::NativeLayout;
+use crate::layout::{u32_to_u64, usize_to_u64, NativeLayout, NativeWireError};
+use up_core::{LeaseEvidence, LoanAccessClass};
 
 /// Whether shared state is written in one or both directions (`Native.Trust.bilateral`).
 #[must_use]
@@ -88,32 +89,119 @@ pub struct WriterEvidence {
 
 /// Acquired physical and metadata evidence of one arrival, before any payload access
 /// (`Native.Frame`).
+///
+/// Fields are private so callers cannot forge an unchecked base address, extent, or exclusion
+/// class. Construct one strictly from [`up_core::LeaseEvidence`] via
+/// [`ArrivalFrame::from_lease_evidence`].
 #[must_use]
 // Over 64 bytes, so it is not `Copy`. Only callers clone it, and cloning its options would add an
 // external axiom to the proof model.
 #[cfg_attr(not(charon), derive(Clone, Debug, PartialEq, Eq))]
 pub struct ArrivalFrame {
-    /// Acquired address of the source allocation.
-    pub base: u64,
-    /// Available octets of the source allocation.
-    pub capacity: u64,
-    /// Length of the initialized prefix.
-    pub initialized: u64,
-    /// Storage lease generation.
-    pub generation: u64,
-    /// Outer payload extent `P` in octets.
-    pub payload_len: u64,
-    /// Presence of the payload.
-    pub presence: PayloadPresence,
-    /// Writer exclusion over the lease.
-    pub exclusion: WriterExclusion,
-    /// Outer payload encoding identifier (`EncodingId`, 16 bits on every binding).
-    pub encoding_id: u16,
-    /// Writer evidence, when applicable.
-    pub writer: Option<WriterEvidence>,
+    pub(crate) base: u64,
+    pub(crate) capacity: u64,
+    pub(crate) initialized: u64,
+    pub(crate) generation: u64,
+    pub(crate) payload_len: u64,
+    pub(crate) presence: PayloadPresence,
+    pub(crate) exclusion: WriterExclusion,
+    pub(crate) encoding_id: u16,
+    pub(crate) writer: Option<WriterEvidence>,
 }
 
 impl ArrivalFrame {
+    /// Construct an arrival frame strictly from validated [`up_core::LeaseEvidence`].
+    ///
+    /// Enforces non-zero `evidence.payload_base`, [`LeaseEvidence::is_valid`] (nonzero
+    /// power-of-two alignment, aligned non-wrapping address range, and
+    /// `initialized_len <= extent`), and derives [`WriterExclusion`] directly from
+    /// [`LoanAccessClass`] (`Held => Exclusive`, `SourceAccess => Shared`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NativeWireError::Storage`] when `evidence.payload_base == 0` or
+    /// `!evidence.is_valid()`.
+    pub const fn from_lease_evidence(
+        evidence: LeaseEvidence,
+        payload_len: u64,
+        presence: PayloadPresence,
+        encoding_id: u16,
+        writer: Option<WriterEvidence>,
+    ) -> Result<ArrivalFrame, NativeWireError> {
+        if evidence.payload_base == 0 || !evidence.is_valid() {
+            return Err(NativeWireError::Storage);
+        }
+        let exclusion = match evidence.access_class {
+            LoanAccessClass::Held => WriterExclusion::Exclusive,
+            LoanAccessClass::SourceAccess => WriterExclusion::Shared,
+        };
+        Ok(ArrivalFrame {
+            base: usize_to_u64(evidence.payload_base),
+            capacity: u32_to_u64(evidence.extent),
+            initialized: u32_to_u64(evidence.initialized_len),
+            generation: evidence.generation,
+            payload_len,
+            presence,
+            exclusion,
+            encoding_id,
+            writer,
+        })
+    }
+
+    /// Acquired address of the source allocation (guaranteed non-zero for constructed frames).
+    #[must_use]
+    pub const fn base(&self) -> u64 {
+        self.base
+    }
+
+    /// Available octets of the source allocation.
+    #[must_use]
+    pub const fn capacity(&self) -> u64 {
+        self.capacity
+    }
+
+    /// Length of the initialized prefix in octets.
+    #[must_use]
+    pub const fn initialized(&self) -> u64 {
+        self.initialized
+    }
+
+    /// Storage lease generation.
+    #[must_use]
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Outer payload extent `P` in octets.
+    #[must_use]
+    pub const fn payload_len(&self) -> u64 {
+        self.payload_len
+    }
+
+    /// Presence of the payload.
+    #[must_use = "the payload presence is the only result"]
+    pub const fn presence(&self) -> PayloadPresence {
+        self.presence
+    }
+
+    /// Writer exclusion over the lease, derived from [`LoanAccessClass`].
+    #[must_use = "the writer exclusion is the only result"]
+    pub const fn exclusion(&self) -> WriterExclusion {
+        self.exclusion
+    }
+
+    /// Outer payload encoding identifier (`EncodingId`, 16 bits on every binding).
+    #[must_use]
+    pub const fn encoding_id(&self) -> u16 {
+        self.encoding_id
+    }
+
+    /// Writer evidence, when applicable.
+    #[must_use]
+    pub const fn writer(&self) -> Option<WriterEvidence> {
+        self.writer
+    }
+
     /// Legal outer-extent access: a present payload at a non-null, non-wrapping address range
     /// inside the available and initialized octets (`Native.storageOK` and
     /// `Profile.Wires.Native.legalAccessOK` address-range bound). Alignment is not checked here.
@@ -200,6 +288,15 @@ impl AccessPath {
         match self {
             AccessPath::Direct(_) => frame.base,
             AccessPath::PrivateCopy(copy) => copy.destination,
+        }
+    }
+
+    /// Enclosing `(base, capacity)` interval of the storage judged by [`crate::PendingArrival::postcopy`].
+    #[must_use]
+    pub(crate) const fn judged_storage(&self, frame: &ArrivalFrame) -> (u64, u64) {
+        match self {
+            AccessPath::Direct(_) => (frame.base, frame.capacity),
+            AccessPath::PrivateCopy(copy) => (copy.destination, copy.capacity),
         }
     }
 }

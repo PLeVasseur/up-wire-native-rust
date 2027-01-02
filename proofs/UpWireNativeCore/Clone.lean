@@ -4,22 +4,30 @@ import UpWireNative.Funs
 /-!
 # Derived `Clone` identity proofs — `UpWireNativeCore.Clone`
 
-Proves every extracted `CoreCloneClone.clone` definition in `UpWireNative.Funs` (`43/43` `Copy`
-types across `arrival`, `copy_plan`, `layout`, `lease`, `profile`, and `view`) returns `ok x`
-without panicking or mutating its input.
+Proves every extracted `CoreCloneClone.clone` definition in `UpWireNative.Funs` (`44/44` `Copy`
+types across `up_wire_e2e`, `arrival`, `copy_plan`, `layout`, `lease`, `profile`, and `view`)
+returns `ok x` without panicking or mutating its input.
 -/
 
 open Aeneas Aeneas.Std Result
 
 namespace UpWireNativeCore.Clone
 
+/-! ## `up_wire_e2e` -/
+
+theorem data_id_clone (x : up_wire_e2e.data_id.DataId) :
+    up_wire_e2e.data_id.DataId.Insts.CoreCloneClone.clone x = ok x := rfl
+
+theorem covered_span_clone (x : up_wire_e2e.profile1.CoveredSpan) :
+    up_wire_e2e.profile1.CoveredSpan.Insts.CoreCloneClone.clone x = ok x := rfl
+
 /-! ## `arrival` -/
 
-theorem sender_membership_clone (x : arrival.SenderMembership) :
-    arrival.SenderMembership.Insts.CoreCloneClone.clone x = ok x := rfl
+theorem call_state_clone (x : arrival.CallState) :
+    arrival.CallState.Insts.CoreCloneClone.clone x = ok x := rfl
 
-theorem call_tie_check_clone (x : arrival.CallTieCheck) :
-    arrival.CallTieCheck.Insts.CoreCloneClone.clone x = ok x := rfl
+theorem call_tenure_clone (x : arrival.CallTenure) :
+    arrival.CallTenure.Insts.CoreCloneClone.clone x = ok x := rfl
 
 /-! ## `copy_plan` -/
 
@@ -63,9 +71,6 @@ theorem layout_agreement_clone (x : layout.LayoutAgreement) :
 
 theorem declaration_check_clone (x : layout.DeclarationCheck) :
     layout.DeclarationCheck.Insts.CoreCloneClone.clone x = ok x := rfl
-
-theorem release_check_clone (x : layout.ReleaseCheck) :
-    layout.ReleaseCheck.Insts.CoreCloneClone.clone x = ok x := rfl
 
 theorem registry_state_clone (x : layout.RegistryState) :
     layout.RegistryState.Insts.CoreCloneClone.clone x = ok x := rfl

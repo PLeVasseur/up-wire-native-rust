@@ -29,4 +29,7 @@ highlight = "all"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+allow-git = [
+    "https://github.com/PLeVasseur/up-rust",
+    "https://github.com/PLeVasseur/up-wire-e2e-rust",
+]

@@ -21,31 +21,261 @@ set_option maxRecDepth 2048
 
 namespace UpWireNativeCore
 
-/-- [up_wire_native::arrival::SenderMembership]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 19:0-24:1
+/-- [up_core::frame::LoanAccessClass]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/frame.rs', lines 956:0-956:24
+    Name pattern: [up_core::frame::LoanAccessClass]
     Visibility: public -/
-@[discriminant isize]
-inductive arrival.SenderMembership where
-| Declared : arrival.SenderMembership
-| Undeclared : arrival.SenderMembership
+@[discriminant isize, rust_type "up_core::frame::LoanAccessClass"]
+inductive up_core.frame.LoanAccessClass where
+| Held : up_core.frame.LoanAccessClass
+| SourceAccess : up_core.frame.LoanAccessClass
 
-/-- [up_wire_native::arrival::CallTieCheck]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 30:0-35:1
+/-- [up_core::frame::LeaseEvidence]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/frame.rs', lines 977:0-977:24
+    Name pattern: [up_core::frame::LeaseEvidence]
+    Visibility: public -/
+@[rust_type "up_core::frame::LeaseEvidence"]
+structure up_core.frame.LeaseEvidence where
+  payload_base : Std.Usize
+  payload_align : Std.U32
+  extent : Std.U32
+  initialized_len : Std.U32
+  generation : Std.U64
+  access_class : up_core.frame.LoanAccessClass
+
+/-- [up_core::status::UCode]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/status.rs', lines 122:0-122:14
+    Name pattern: [up_core::status::UCode]
+    Visibility: public -/
+@[discriminant isize, rust_type "up_core::status::UCode"]
+inductive up_core.status.UCode where
+| Ok : up_core.status.UCode
+| Cancelled : up_core.status.UCode
+| Unknown : up_core.status.UCode
+| InvalidArgument : up_core.status.UCode
+| DeadlineExceeded : up_core.status.UCode
+| NotFound : up_core.status.UCode
+| AlreadyExists : up_core.status.UCode
+| PermissionDenied : up_core.status.UCode
+| ResourceExhausted : up_core.status.UCode
+| FailedPrecondition : up_core.status.UCode
+| Aborted : up_core.status.UCode
+| OutOfRange : up_core.status.UCode
+| Unimplemented : up_core.status.UCode
+| Internal : up_core.status.UCode
+| Unavailable : up_core.status.UCode
+| DataLoss : up_core.status.UCode
+| Unauthenticated : up_core.status.UCode
+
+/-- [up_core::status::UStatusCode]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/status.rs', lines 358:0-358:22
+    Name pattern: [up_core::status::UStatusCode]
+    Visibility: public -/
+@[rust_type "up_core::status::UStatusCode"]
+structure up_core.status.UStatusCode where
+  raw : Std.I32
+
+/-- [up_core::status::RefusalCode]
+    Source: '/cargo/git/checkouts/up-rust-b8c7e7bac977c57e/bb83306/safety-core/crates/up-core/src/status.rs', lines 688:0-688:22
+    Name pattern: [up_core::status::RefusalCode]
+    Visibility: public -/
+@[rust_type "up_core::status::RefusalCode"]
+structure up_core.status.RefusalCode where
+  refused_code : up_core.status.UCode
+
+/-- [up_wire_e2e::checksum::Crc64Xz]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/checksum.rs', lines 237:0-237:18
+    Name pattern: [up_wire_e2e::checksum::Crc64Xz]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::checksum::Crc64Xz"]
+structure up_wire_e2e.checksum.Crc64Xz where
+  register : Std.U64
+
+/-- [up_wire_e2e::data_id::DataId]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/data_id.rs', lines 348:0-348:17
+    Name pattern: [up_wire_e2e::data_id::DataId]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::data_id::DataId"]
+structure up_wire_e2e.data_id.DataId where
+  raw : Std.U32
+
+/-- [up_wire_e2e::profile1::FrameKind]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 30:0-30:18
+    Name pattern: [up_wire_e2e::profile1::FrameKind]
+    Visibility: public -/
+@[discriminant isize, rust_type "up_wire_e2e::profile1::FrameKind"]
+inductive up_wire_e2e.profile1.FrameKind where
+| Topic : up_wire_e2e.profile1.FrameKind
+| Request : up_wire_e2e.profile1.FrameKind
+| Response : up_wire_e2e.profile1.FrameKind
+
+/-- [up_wire_e2e::profile1::E2eError]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 88:0-88:17
+    Name pattern: [up_wire_e2e::profile1::E2eError]
+    Visibility: public -/
+@[discriminant isize, rust_type "up_wire_e2e::profile1::E2eError"]
+inductive up_wire_e2e.profile1.E2eError where
+| Corrupt : up_wire_e2e.profile1.E2eError
+| UndeclaredId : up_wire_e2e.profile1.E2eError
+| IdentityMismatch : up_wire_e2e.profile1.E2eError
+| ExtentOverflow : up_wire_e2e.profile1.E2eError
+| CounterOutOfRange : up_wire_e2e.profile1.E2eError
+| StartOutOfRange : up_wire_e2e.profile1.E2eError
+| IncarnationOutOfRange : up_wire_e2e.profile1.E2eError
+| InvalidResultCode : up_wire_e2e.profile1.E2eError
+| InvalidStatusCode : up_wire_e2e.profile1.E2eError
+| InvalidRefusalCode : up_wire_e2e.profile1.E2eError
+| InvalidSpan : up_wire_e2e.profile1.E2eError
+
+/-- [up_wire_e2e::profile1::CoveredSpan]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 318:0-318:22
+    Name pattern: [up_wire_e2e::profile1::CoveredSpan]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::profile1::CoveredSpan"]
+structure up_wire_e2e.profile1.CoveredSpan where
+  offset : Std.Usize
+  len : Std.Usize
+
+/-- [up_wire_e2e::profile1::VerifiedSpans]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/profile1.rs', lines 359:0-359:32
+    Name pattern: [up_wire_e2e::profile1::VerifiedSpans]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::profile1::VerifiedSpans"]
+structure up_wire_e2e.profile1.VerifiedSpans where
+  frame_octets : Slice Std.U8
+  covered_spans : Slice up_wire_e2e.profile1.CoveredSpan
+  header_kind : up_wire_e2e.profile1.FrameKind
+
+/-- [up_wire_e2e::stamp::Incarnation]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/stamp.rs', lines 88:0-88:22
+    Name pattern: [up_wire_e2e::stamp::Incarnation]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::stamp::Incarnation"]
+structure up_wire_e2e.stamp.Incarnation where
+  raw : Std.U128
+
+/-- [up_wire_e2e::stamp::SequenceCounter]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/stamp.rs', lines 18:0-18:26
+    Name pattern: [up_wire_e2e::stamp::SequenceCounter]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::stamp::SequenceCounter"]
+structure up_wire_e2e.stamp.SequenceCounter where
+  raw : Std.U64
+
+/-- [up_wire_e2e::stamp::SequenceStamp]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/stamp.rs', lines 136:0-136:24
+    Name pattern: [up_wire_e2e::stamp::SequenceStamp]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::stamp::SequenceStamp"]
+structure up_wire_e2e.stamp.SequenceStamp where
+  counter : up_wire_e2e.stamp.SequenceCounter
+  incarnation : up_wire_e2e.stamp.Incarnation
+
+/-- [up_wire_e2e::response::ResponseFields]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 153:0-153:25
+    Name pattern: [up_wire_e2e::response::ResponseFields]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::response::ResponseFields"]
+structure up_wire_e2e.response.ResponseFields where
+  result : Std.U8
+  status : Std.U16
+  refusal : Std.U8
+
+/-- [up_wire_e2e::response::RefusalKind]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 48:0-48:20
+    Name pattern: [up_wire_e2e::response::RefusalKind]
+    Visibility: public -/
+@[discriminant isize, rust_type "up_wire_e2e::response::RefusalKind"]
+inductive up_wire_e2e.response.RefusalKind where
+| Stale : up_wire_e2e.response.RefusalKind
+| Duplicate : up_wire_e2e.response.RefusalKind
+| OutOfWindow : up_wire_e2e.response.RefusalKind
+| BelowFloor : up_wire_e2e.response.RefusalKind
+| Contended : up_wire_e2e.response.RefusalKind
+| Retired : up_wire_e2e.response.RefusalKind
+| Older : up_wire_e2e.response.RefusalKind
+
+/-- [up_wire_e2e::response::ReplyOutcome]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 108:0-108:21
+    Name pattern: [up_wire_e2e::response::ReplyOutcome]
+    Visibility: public -/
+@[discriminant isize, rust_type "up_wire_e2e::response::ReplyOutcome"]
+inductive up_wire_e2e.response.ReplyOutcome where
+| Value : up_wire_e2e.response.ReplyOutcome
+| Failed : up_core.status.RefusalCode → up_wire_e2e.response.ReplyOutcome
+| FinalRefusal :
+  up_wire_e2e.response.RefusalKind →
+  up_wire_e2e.response.ReplyOutcome
+| AdvisoryRefusal :
+  up_wire_e2e.response.RefusalKind →
+  up_wire_e2e.response.ReplyOutcome
+
+/-- [up_wire_e2e::response::EchoError]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 255:0-255:18
+    Name pattern: [up_wire_e2e::response::EchoError]
+    Visibility: public -/
+@[discriminant isize, rust_type "up_wire_e2e::response::EchoError"]
+inductive up_wire_e2e.response.EchoError where
+| NotAResponse : up_wire_e2e.response.EchoError
+| ClientMismatch : up_wire_e2e.response.EchoError
+| StampMismatch : up_wire_e2e.response.EchoError
+| StatusMismatch : up_wire_e2e.response.EchoError
+
+/-- [up_wire_e2e::response::ReplyExpectation]
+    Source: '/cargo/git/checkouts/up-wire-e2e-rust-f53ba6e3e5a75c1d/18767ce/safety-core/crates/up-wire-e2e/src/response.rs', lines 227:0-227:27
+    Name pattern: [up_wire_e2e::response::ReplyExpectation]
+    Visibility: public -/
+@[rust_type "up_wire_e2e::response::ReplyExpectation"]
+structure up_wire_e2e.response.ReplyExpectation where
+  client_id : up_wire_e2e.data_id.DataId
+  sent_stamp : up_wire_e2e.stamp.SequenceStamp
+  outer_commstatus : up_core.status.UStatusCode
+
+/-- [up_wire_native::arrival::CallState]
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 22:0-29:1
     Visibility: public -/
 @[discriminant isize]
-inductive arrival.CallTieCheck where
-| Matched : arrival.CallTieCheck
-| Unmatched : arrival.CallTieCheck
+inductive arrival.CallState where
+| Open : arrival.CallState
+| Claimed : arrival.CallState
+| Closed : arrival.CallState
+
+/-- [up_wire_native::arrival::CallTenure]
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 36:0-43:1
+    Visibility: public -/
+structure arrival.CallTenure where
+  method : Std.U32
+  request_id : Std.U64
+  generation : Std.U64
+
+/-- [up_wire_native::arrival::PendingCall]
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 50:0-61:1
+    Visibility: public -/
+structure arrival.PendingCall where
+  tenure : arrival.CallTenure
+  route_method : Std.U32
+  state : arrival.CallState
+  deadline : Std.U64
+  reply : up_wire_e2e.response.ReplyExpectation
+
+/-- [up_wire_native::arrival::ResponseScreen]
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 81:0-90:1
+    Visibility: public -/
+structure arrival.ResponseScreen where
+  call : arrival.PendingCall
+  observed : arrival.CallTenure
+  response_created : Option Std.U64
+  response_ttl : Option Std.U64
 
 /-- [up_wire_native::lease::DeadlineBound]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 61:0-66:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 68:0-73:1
     Visibility: public -/
 structure lease.DeadlineBound where
   limit : Std.U64
   observed : Option Std.U64
 
 /-- [up_wire_native::lease::WaitPolicy]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 84:0-94:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 91:0-101:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.WaitPolicy where
@@ -56,18 +286,15 @@ inductive lease.WaitPolicy where
   lease.WaitPolicy
 
 /-- [up_wire_native::arrival::ScreenCheck]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 45:0-60:1
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 100:0-109:1
     Visibility: public -/
 structure arrival.ScreenCheck where
   wait : lease.WaitPolicy
-  sender : arrival.SenderMembership
-  call_tie : arrival.CallTieCheck
-  call_deadline : Std.U64
-  response_created : Option Std.U64
-  response_ttl : Option Std.U64
+  sender : Option up_wire_e2e.data_id.DataId
+  response : Option arrival.ResponseScreen
 
 /-- [up_wire_native::view::WriterEvidence]
-    Source: 'crates/up-wire-native/src/view.rs', lines 80:0-87:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 81:0-88:1
     Visibility: public -/
 structure view.WriterEvidence where
   fingerprint : Std.U64
@@ -75,7 +302,7 @@ structure view.WriterEvidence where
   selector : Option Std.U64
 
 /-- [up_wire_native::view::PayloadPresence]
-    Source: 'crates/up-wire-native/src/view.rs', lines 69:0-74:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 70:0-75:1
     Visibility: public -/
 @[discriminant isize]
 inductive view.PayloadPresence where
@@ -83,7 +310,7 @@ inductive view.PayloadPresence where
 | Absent : view.PayloadPresence
 
 /-- [up_wire_native::view::WriterExclusion]
-    Source: 'crates/up-wire-native/src/view.rs', lines 57:0-62:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 58:0-63:1
     Visibility: public -/
 @[discriminant isize]
 inductive view.WriterExclusion where
@@ -91,7 +318,7 @@ inductive view.WriterExclusion where
 | Shared : view.WriterExclusion
 
 /-- [up_wire_native::view::ArrivalFrame]
-    Source: 'crates/up-wire-native/src/view.rs', lines 95:0-114:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 100:0-110:1
     Visibility: public -/
 structure view.ArrivalFrame where
   base : Std.U64
@@ -105,7 +332,7 @@ structure view.ArrivalFrame where
   writer : Option view.WriterEvidence
 
 /-- [up_wire_native::view::SharingMode]
-    Source: 'crates/up-wire-native/src/view.rs', lines 14:0-19:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 15:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive view.SharingMode where
@@ -113,7 +340,7 @@ inductive view.SharingMode where
 | Bilateral : view.SharingMode
 
 /-- [up_wire_native::view::PeerCompatibility]
-    Source: 'crates/up-wire-native/src/view.rs', lines 25:0-34:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 26:0-35:1
     Visibility: public -/
 structure view.PeerCompatibility where
   writer_level : Option Std.U32
@@ -147,7 +374,7 @@ structure copy_plan.CopyPreparation where
   mechanism : copy_plan.CopyMechanism
 
 /-- [up_wire_native::view::AccessPath]
-    Source: 'crates/up-wire-native/src/view.rs', lines 155:0-160:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 243:0-248:1
     Visibility: public -/
 @[discriminant isize]
 inductive view.AccessPath where
@@ -165,7 +392,7 @@ inductive profile.NativeProfile where
 | Response : profile.NativeProfile
 
 /-- [up_wire_native::layout::WriterRequirement]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 423:0-430:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 457:0-464:1
     Visibility: public -/
 structure layout.WriterRequirement where
   fingerprint : Std.U64
@@ -173,14 +400,14 @@ structure layout.WriterRequirement where
   selector : Option Std.U64
 
 /-- [up_wire_native::layout::NativeLayout]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 173:0-176:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 176:0-179:1
     Visibility: public -/
 structure layout.NativeLayout where
   size_bytes : Std.U32
   alignment_bytes : Std.U32
 
 /-- [up_wire_native::layout::ExtentCeiling]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 25:0-27:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 32:0-34:1
     Visibility: public -/
 structure layout.ExtentCeiling where
   max_octets : Std.U32
@@ -193,7 +420,7 @@ structure copy_plan.CopyService where
   service_level : Std.U32
 
 /-- [up_wire_native::layout::NativeWire]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 459:0-467:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 497:0-509:1
     Visibility: public -/
 structure layout.NativeWire where
   agreed_layout : layout.NativeLayout
@@ -203,16 +430,22 @@ structure layout.NativeWire where
   access_path : view.AccessPath
   service : Option copy_plan.CopyService
   writer : layout.WriterRequirement
+  covered_spans : Array up_wire_e2e.profile1.CoveredSpan 32#usize
+  covered_span_count : Std.Usize
+  declared_senders : Array up_wire_e2e.data_id.DataId 16#usize
+  declared_sender_count : Std.Usize
 
 /-- [up_wire_native::arrival::ScreenedArrival]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 78:0-81:1
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 164:0-169:1
     Visibility: public -/
 structure arrival.ScreenedArrival where
   wire : layout.NativeWire
   frame : view.ArrivalFrame
+  expected_sender : Option up_wire_e2e.data_id.DataId
+  reply : Option up_wire_e2e.response.ReplyExpectation
 
 /-- [up_wire_native::view::DirectAccessCheck]
-    Source: 'crates/up-wire-native/src/view.rs', lines 135:0-140:1
+    Source: 'crates/up-wire-native/src/view.rs', lines 223:0-228:1
     Visibility: public -/
 structure view.DirectAccessCheck where
   peer : view.PeerCompatibility
@@ -228,14 +461,14 @@ inductive profile.AdmittedExtent where
 | EqualExtent : profile.AdmittedExtent
 
 /-- [up_wire_native::layout::LayoutExtent]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 182:0-185:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 185:0-188:1
     Visibility: public -/
 structure layout.LayoutExtent where
   offset_bytes : Std.U64
   outer_bytes : Std.U64
 
 /-- [up_wire_native::layout::NativeWireError]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 119:0-142:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 122:0-145:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.NativeWireError where
@@ -252,13 +485,15 @@ inductive layout.NativeWireError where
 | Writer : layout.NativeWireError
 
 /-- [up_wire_native::arrival::PendingArrival]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 129:0-134:1
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 256:0-263:1
     Visibility: public -/
 structure arrival.PendingArrival where
   wire : layout.NativeWire
   frame : view.ArrivalFrame
   extent : profile.AdmittedExtent
   screened : Bool
+  expected_sender : Option up_wire_e2e.data_id.DataId
+  reply : Option up_wire_e2e.response.ReplyExpectation
 
 /-- [up_wire_native::profile::AccessBranch]
     Source: 'crates/up-wire-native/src/profile.rs', lines 42:0-47:1
@@ -269,7 +504,7 @@ inductive profile.AccessBranch where
 | HeaderOnly : profile.AccessBranch
 
 /-- [up_wire_native::lease::StorageKey]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 219:0-223:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 226:0-230:1
     Visibility: public -/
 structure lease.StorageKey where
   source_base : Std.U64
@@ -277,15 +512,16 @@ structure lease.StorageKey where
   backing_address : Std.U64
 
 /-- [up_wire_native::arrival::AdmittedArrival]
-    Source: 'crates/up-wire-native/src/arrival.rs', lines 229:0-236:1
+    Source: 'crates/up-wire-native/src/arrival.rs', lines 370:0-378:1
     Visibility: public -/
 structure arrival.AdmittedArrival where
+  wire : layout.NativeWire
   image : Slice Std.U8
   branch : profile.AccessBranch
   lease_key : lease.StorageKey
-  agreed_layout : layout.NativeLayout
-  route_profile : profile.NativeProfile
   screened : Bool
+  expected_sender : Option up_wire_e2e.data_id.DataId
+  reply : Option up_wire_e2e.response.ReplyExpectation
 
 /-- [up_wire_native::copy_plan::CopyPlan]
     Source: 'crates/up-wire-native/src/copy_plan.rs', lines 132:0-135:1
@@ -295,7 +531,7 @@ structure copy_plan.CopyPlan where
   witnessed_len : Option Std.U64
 
 /-- [up_wire_native::layout::ScalarKind]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 66:0-87:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 69:0-90:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.ScalarKind where
@@ -311,14 +547,14 @@ inductive layout.ScalarKind where
 | F64 : layout.ScalarKind
 
 /-- [up_wire_native::layout::FieldSpan]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 107:0-112:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 110:0-115:1
     Visibility: public -/
 structure layout.FieldSpan where
   offset : Std.U32
   size : Std.U32
 
 /-- [up_wire_native::layout::LayoutAgreement]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 336:0-341:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 363:0-368:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.LayoutAgreement where
@@ -326,24 +562,15 @@ inductive layout.LayoutAgreement where
 | Divergent : layout.LayoutAgreement
 
 /-- [up_wire_native::layout::DeclarationCheck]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 347:0-352:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 382:0-387:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.DeclarationCheck where
 | Flattened : layout.DeclarationCheck
 | Rejected : layout.DeclarationCheck
 
-/-- [up_wire_native::layout::ReleaseCheck]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 358:0-365:1
-    Visibility: public -/
-@[discriminant isize]
-inductive layout.ReleaseCheck where
-| Complete : layout.ReleaseCheck
-| Missing : layout.ReleaseCheck
-| Inconsistent : layout.ReleaseCheck
-
 /-- [up_wire_native::layout::RegistryState]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 371:0-379:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 393:0-401:1
     Visibility: public -/
 @[discriminant isize]
 inductive layout.RegistryState where
@@ -352,30 +579,30 @@ inductive layout.RegistryState where
 | Invalid : layout.RegistryState
 
 /-- [up_wire_native::layout::LayoutEvidence]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 385:0-394:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 415:0-428:1
     Visibility: public -/
 structure layout.LayoutEvidence where
   value : layout.NativeLayout
   agreement : layout.LayoutAgreement
   declaration : layout.DeclarationCheck
-  release : layout.ReleaseCheck
+  spans : Option (Slice layout.FieldSpan)
 
 /-- [up_wire_native::layout::EncodingEvidence]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 400:0-406:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 434:0-440:1
     Visibility: public -/
 structure layout.EncodingEvidence where
   encoding_id : Std.U16
   registry : layout.RegistryState
 
 /-- [up_wire_native::layout::AccessEvidence]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 412:0-417:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 446:0-451:1
     Visibility: public -/
 structure layout.AccessEvidence where
   path : view.AccessPath
   copy_service : Option copy_plan.CopyService
 
 /-- [up_wire_native::layout::WireSetup]
-    Source: 'crates/up-wire-native/src/layout.rs', lines 439:0-452:1
+    Source: 'crates/up-wire-native/src/layout.rs', lines 473:0-490:1
     Visibility: public -/
 structure layout.WireSetup where
   route : profile.NativeProfile
@@ -384,9 +611,10 @@ structure layout.WireSetup where
   encoding : layout.EncodingEvidence
   access : layout.AccessEvidence
   writer : layout.WriterRequirement
+  declared_senders : Slice up_wire_e2e.data_id.DataId
 
 /-- [up_wire_native::lease::WaitProgress]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 119:0-132:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 126:0-139:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.WaitProgress where
@@ -398,7 +626,7 @@ inductive lease.WaitProgress where
 | ReportedLoss : lease.WaitProgress
 
 /-- [up_wire_native::lease::WaitSignal]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 100:0-113:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 107:0-120:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.WaitSignal where
@@ -410,7 +638,7 @@ inductive lease.WaitSignal where
 | Shutdown : lease.WaitSignal
 
 /-- [up_wire_native::lease::BorrowError]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 260:0-281:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 267:0-304:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.BorrowError where
@@ -423,9 +651,16 @@ inductive lease.BorrowError where
 | Unprotected : lease.BorrowError
 | Unscreened : lease.BorrowError
 | ProtectedProfile : lease.BorrowError
+| PlainProfile : lease.BorrowError
+| Wire : up_wire_e2e.profile1.E2eError → lease.BorrowError
+| Misaddressed : lease.BorrowError
+| Stale : lease.BorrowError
+| WrongCall : lease.BorrowError
+| OuterStatus : lease.BorrowError
+| NonValueResponse : up_wire_e2e.response.ReplyOutcome → lease.BorrowError
 
 /-- [up_wire_native::lease::ReturnStatus]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 22:0-29:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 29:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.ReturnStatus where
@@ -434,7 +669,7 @@ inductive lease.ReturnStatus where
 | Returned : lease.ReturnStatus
 
 /-- [up_wire_native::lease::ReturnTiming]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 35:0-40:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 42:0-47:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.ReturnTiming where
@@ -442,7 +677,7 @@ inductive lease.ReturnTiming where
 | Later : lease.ReturnTiming
 
 /-- [up_wire_native::lease::NativeLease]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 323:0-328:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 480:0-485:1
     Visibility: public -/
 structure lease.NativeLease where
   lease_key : lease.StorageKey
@@ -450,8 +685,15 @@ structure lease.NativeLease where
   agreed_layout : layout.NativeLayout
   header_bytes : Std.U32
 
+/-- [up_wire_native::lease::ProtectedLease]
+    Source: 'crates/up-wire-native/src/lease.rs', lines 369:0-372:1
+    Visibility: public -/
+structure lease.ProtectedLease where
+  lease : lease.NativeLease
+  verified : up_wire_e2e.profile1.VerifiedSpans
+
 /-- [up_wire_native::lease::TransmitPath]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 405:0-419:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 671:0-685:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.TransmitPath where
@@ -464,7 +706,7 @@ inductive lease.TransmitPath where
   lease.TransmitPath
 
 /-- [up_wire_native::lease::TransmitError]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 451:0-462:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 717:0-728:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.TransmitError where
@@ -475,7 +717,7 @@ inductive lease.TransmitError where
 | ResponseHeader : lease.TransmitError
 
 /-- [up_wire_native::lease::TransmitState]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 489:0-515:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 755:0-781:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.TransmitState where
@@ -490,7 +732,7 @@ inductive lease.TransmitState where
 | Returned : lease.TransmitState
 
 /-- [up_wire_native::lease::StagingBuffer]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 646:0-648:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 912:0-914:1
     Visibility: public -/
 structure lease.StagingBuffer where
   header_image : Array Std.U8 48#usize

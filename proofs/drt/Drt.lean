@@ -7,7 +7,7 @@ import UPProtocol.Spec.Profile.Wires.Native
 
 Standalone `lake exe` target outside `UpWireNativeCoreAllProofs` (zero `IO` in proof modules).
 Reads deterministic test vectors on stdin and emits one verdict line per vector computed directly
-from live `UPProtocol.Spec.Wires.{Native,Lease,Rpc}` and `UPProtocol.Spec.Profile.Wires.Native`
+from live `UPProtocol.Spec.Wires.{Native,Lease,Profile,Rpc}` and `UPProtocol.Spec.Profile.Wires.Native`
 (`up-spec-lean4` `v0.12.1`).
 -/
 
@@ -29,6 +29,11 @@ private def parseNat (tok : String) : Except String Nat :=
   | some n => .ok n
   | none => .error s!"invalid nat: {tok}"
 
+private def parseInt (tok : String) : Except String Int :=
+  match tok.toInt? with
+  | some n => .ok n
+  | none => .error s!"invalid int: {tok}"
+
 private def parseBool (tok : String) : Except String Bool :=
   match tok with
   | "0" => .ok false
@@ -37,6 +42,33 @@ private def parseBool (tok : String) : Except String Bool :=
 
 private def parseOptNat (tok : String) : Except String (Option Nat) :=
   if tok == "-" then .ok none else parseNat tok |>.map some
+
+private def hexVal (c : Char) : Except String Nat :=
+  if '0' ≤ c && c ≤ '9' then .ok (c.toNat - '0'.toNat)
+  else if 'a' ≤ c && c ≤ 'f' then .ok (10 + c.toNat - 'a'.toNat)
+  else if 'A' ≤ c && c ≤ 'F' then .ok (10 + c.toNat - 'A'.toNat)
+  else .error s!"invalid hex char: {c}"
+
+private def parseHexBytes (s : String) : Except String Bytes := do
+  let cs := s.toList
+  if cs.length % 2 != 0 then throw "odd hex length"
+  let rec go : List Char → List Octet → Except String Bytes
+    | [], acc => .ok acc.reverse
+    | hi :: lo :: rest, acc => do
+      let a ← hexVal hi
+      let b ← hexVal lo
+      go rest (BitVec.ofNat 8 (a * 16 + b) :: acc)
+    | [_], _ => .error "odd hex length"
+  go cs []
+
+private def hexDigit (n : Nat) : Char :=
+  if n < 10 then Char.ofNat ('0'.toNat + n)
+  else Char.ofNat ('a'.toNat + (n - 10))
+
+private def encodeHexBytes (bs : Bytes) : String :=
+  String.ofList <| bs.flatMap fun b =>
+    let v := b.toNat
+    [hexDigit (v / 16), hexDigit (v % 16)]
 
 private def parseAtom (n : Nat) : Except String Atom :=
   match n with
@@ -105,6 +137,11 @@ private def causeStr : SetupCause → String
   | .spans => "spans"
   | .path => "path"
 
+private def faultStr : Fault → String
+  | .corrupt => "wire_corrupt"
+  | .undeclaredID => "wire_undeclared_id"
+  | .identityMismatch => "wire_identity_mismatch"
+
 private def refusalStr : Refusal → String
   | .missingPayload => "missing_payload"
   | .encoding => "encoding"
@@ -118,6 +155,11 @@ private def refusalStr : Refusal → String
   | .responseAge => "response_age"
   | .operation => "operation"
   | .unprotected => "unprotected"
+  | .wire f => faultStr f
+  | .misaddressed => "misaddressed"
+  | .stale => "stale"
+  | .wrongCall => "wrong_call"
+  | .outerStatus => "outer_status"
   | .setup iss => s!"setup_{causeStr iss.cause}"
   | _ => "other"
 
@@ -329,16 +371,13 @@ private def evalSetup (tokens : Array String) : Except String String := do
       let spans := if size = 0 then [] else [⟨0, size⟩]
       some ⟨exp, enc, spans, prof.name⟩
     | 1 => none
-    | _ => some ⟨exp, enc, [], "wrong-profile"⟩
+    | _ => some ⟨exp, enc, [⟨0, 0⟩], prof.name⟩
   let agr : Agreement :=
     { route := "r", expected := exp, built := built, encoding := enc, release := rel,
       peerGeneration := 0, deployment := dep, path := path, copyService := svc }
   let elig := Native.eligiblePath agr h && pathRangeOk
-  -- Check `setupFor` precedence, factoring the 64-bit copy-destination wrap check into the path gate.
   let setupRes : String :=
     if !pathRangeOk then
-      -- Replace path with an ineligible path at the exact `.path` precedence slot so earlier
-      -- gates (`header`, `layout`, `identifier`, `extent`) still take priority over `.path`.
       let agrWrap : Agreement := { agr with path := .copy 0 0 false false }
       match Native.setupFor prof agrWrap h with
       | none => "ok"
@@ -375,12 +414,21 @@ private def evalAccess (tokens : Array String) : Except String String := do
   let stagedCode ← parseNat tokens[20]!
   let wlen ← parseOptNat tokens[21]!
   let _reserved ← parseNat tokens[22]!
+  let stagedHdr : Option Nat :=
+    match stagedCode, wlen with
+    | 3, some n => some n
+    | _, _ => none
+  let copiedPay : Option Nat :=
+    match stagedCode, wlen with
+    | 1, some n | 2, some n => some n
+    | _, _ => none
+  let evidenceOk : Bool := decide (base ≠ 0 ∧ init ≤ cap ∧ base + cap ≤ u64Max)
+  if !evidenceOk then
+    return s!"access {id} err_storage {optNatStr stagedHdr} {optNatStr copiedPay}"
   let ident := mkIdentity "T" size align true
   let agr : Agreement :=
     { route := "r", expected := ident, built := ident, encoding := 0, release := none,
       peerGeneration := 0, deployment := ⟨none, []⟩, path := path, copyService := svc }
-  -- For `storageOK`/`permitted`/`legalAccessOK`, only `bytes.length` is inspected; avoid
-  -- allocating huge lists when `plen` is an adversarial `u64` near `u64Max`.
   let baseRangeOk := decide (base + cap ≤ u64Max)
   let stOk : Bool :=
     pres && decide (base ≠ 0 ∧ plen ≤ cap ∧ plen ≤ init) && baseRangeOk
@@ -391,8 +439,6 @@ private def evalAccess (tokens : Array String) : Except String String := do
       res && rf && svc.all (fun p => p.1 == p.2) &&
         decide (dest ≠ 0 ∧ dest ≠ base ∧ dest % align = 0 ∧ plen ≤ dcap ∧
           (dest + dcap ≤ base ∨ base + cap ≤ dest)) && pathRangeOk && baseRangeOk
-  -- When `plen ≤ 1024`, also invoke the concrete `storageOK`, `permitted`, and
-  -- `UPProtocol.Profile.Wires.Native.legalAccessOK` definitions on a real `Frame`.
   let profLegal : String :=
     if stOk && pmOk then
       if plen ≤ 1024 then
@@ -413,15 +459,7 @@ private def evalAccess (tokens : Array String) : Except String String := do
       initialized := init, exclusive := excl, records := .owned }
   let judged := Native.judgedAddress agr frmMeta
   let k := Native.key frmMeta path
-  let stagedHdr : Option Nat :=
-    match stagedCode, wlen with
-    | 3, some n => some n
-    | _, _ => none
-  let copiedPay : Option Nat :=
-    match stagedCode, wlen with
-    | 1, some n | 2, some n => some n
-    | _, _ => none
-  return s!"access {id} {bStr stOk} {bStr pmOk} {profLegal} {judged} {k.base} {k.generation} {k.backing} {optNatStr stagedHdr} {optNatStr copiedPay}"
+  return s!"access {id} ok {bStr stOk} {bStr pmOk} {profLegal} {judged} {k.base} {k.generation} {k.backing} {optNatStr stagedHdr} {optNatStr copiedPay}"
 
 private def evalBranch (tokens : Array String) : Except String String := do
   if tokens.size != 16 then throw s!"branch: expected 16 tokens, got {tokens.size}"
@@ -532,11 +570,14 @@ private def evalPipe (tokens : Array String) : Except String String := do
   let b29 ← parseNat tokens[36]!
   let b30 ← parseNat tokens[37]!
   let imm ← parseBool tokens[38]!
-  let _r1 ← parseNat tokens[39]!
+  let imgAddr ← parseNat tokens[39]!
   let _r2 ← parseNat tokens[40]!
   let _r3 ← parseNat tokens[41]!
   let _r4 ← parseNat tokens[42]!
   let _r5 ← parseNat tokens[43]!
+
+  if !(base ≠ 0 && init ≤ cap && base + cap ≤ u64Max) then
+    return s!"pipe {id} frame_err_storage"
 
   let mode ← mkMode route senderDecl tieMatch callDl
   let h := Native.header mode
@@ -572,14 +613,12 @@ private def evalPipe (tokens : Array String) : Except String String := do
       | .direct _ => true
       | .copy d dc _ _ => decide (d + dc ≤ u64Max)
 
-  -- 1. `value_identity` (checked inner address overflow + `Native.valueIdentity`).
   let innerAddr := Native.judgedAddress agr frm + Native.offset agr h
   let vidStr : String :=
     match Native.valueIdentity mode agr frm with
     | .error why => s!"err_{refusalStr why}"
     | .ok () => if innerAddr ≤ u64Max then "ok" else "err_storage"
 
-  -- 2. Common pre-admission screen (`Native.assessWithAge` / `Rpc.screen` / `Rpc.timeVerdict`).
   let screenErr : Option Refusal :=
     match mode with
     | .plain =>
@@ -605,7 +644,14 @@ private def evalPipe (tokens : Array String) : Except String String := do
           if frm.packet.present && frm.packet.encoding == agr.encoding then none
           else some .unprotected
 
-  -- Helper for precopy + postcopy (matching `Native.precopy` / `Native.postcopy` + 64-bit checks).
+  let judgedAddr := Native.judgedAddress agr frm
+  let judgedCap := match path with
+    | .direct _ => cap
+    | .copy _ dc _ _ => dc
+  let addrTieOk : Bool :=
+    decide (imgAddr ≠ 0 ∧ imgAddr = judgedAddr ∧ imgBytes.length ≤ judgedCap ∧
+      imgAddr + imgBytes.length ≤ u64Max)
+
   let evalAdmission : Except (Option Native.AdmittedExtent × String) (Native.AdmittedExtent × Branch) :=
     let preRes : Except Refusal Native.AdmittedExtent :=
       if !rangeSafe then
@@ -625,6 +671,8 @@ private def evalPipe (tokens : Array String) : Except String String := do
     | .ok x =>
       if imgBytes.length != frm.packet.bytes.length then
         .error (some x, "length")
+      else if !addrTieOk then
+        .error (some x, "storage")
       else if (x == .header || x == .tie) && imgBytes.length < 48 then
         .error (some x, "length")
       else
@@ -638,7 +686,6 @@ private def evalPipe (tokens : Array String) : Except String String := do
   let screenStage : String :=
     match screenErr with
     | some why =>
-      -- Cross-check directly against `Native.assessWithAge` and `Native.borrow`.
       let rep := Native.assessWithAge mode agr frm (Native.wallReading wait)
         (fun _ => Native.eventOK mode wait) respCr respTtl
       let acq := Native.borrow mode agr frm wait respCr respTtl
@@ -739,6 +786,74 @@ private def evalTx (tokens : Array String) : Except String String := do
     | _ => "err"
   return s!"tx {id} {bStr fwdOk} {grantStr} {writeStr} {xmitStr} {abandStr}"
 
+private def evalProt (tokens : Array String) : Except String String := do
+  if tokens.size != 13 then throw s!"prot: expected 13 tokens, got {tokens.size}"
+  let id := tokens[1]!
+  let route ← parseNat tokens[2]!
+  let size ← parseNat tokens[3]!
+  let align ← parseNat tokens[4]!
+  let expectedSender ← parseNat tokens[5]!
+  let altSender ← parseNat tokens[6]!
+  let clientId ← parseNat tokens[7]!
+  let sentCounter ← parseNat tokens[8]!
+  let sentInc ← parseNat tokens[9]!
+  let outerStatus ← parseInt tokens[10]!
+  let bs ← parseHexBytes tokens[11]!
+  let noPlainView ← parseBool tokens[12]!
+
+  if route == 0 then
+    if noPlainView then throw s!"prot {id}: plain route unexpectedly hid plain_image"
+    return s!"prot {id} err:plain_profile"
+  if !noPlainView then
+    throw s!"prot {id}: protected route leaked plain_image before CRC"
+
+  let h ← routeHeader route
+  let kind : E2E.Kind := match route with
+    | 1 => .topic
+    | 2 => .request
+    | _ => .response
+  let exp := mkIdentity "T" size align true
+  let spans : List Span := [⟨0, 8⟩, ⟨16, 8⟩]
+  let rel : Option Release := some ⟨exp, 0xf001, spans, Native.NativeProfile.v1.name⟩
+  let agr : Agreement :=
+    { route := "r", expected := exp, built := exp, encoding := 0xf001, release := rel,
+      peerGeneration := 7, deployment := ⟨some 0xf001, []⟩,
+      path := .direct ⟨some 3, 2, false, 2⟩, copyService := none }
+  let nums : E2E.Numbers := { expected := expectedSender, declared := [expectedSender, altSender] }
+  let brOpt : Option Branch :=
+    match route with
+    | 3 => Native.selectResponse (Native.extent agr 48) bs
+    | _ => if bs.length == Native.extent agr h then some .value else none
+  let some br := brOpt | return s!"prot {id} err:wire_corrupt"
+  let resultByte := E2E.field bs 29 1
+  let rowOk : Bool :=
+    match route with
+    | 3 => decide (br = .value ↔ resultByte = 0)
+    | _ => true
+  let inner : Bytes := if br == .value then Native.meaningful agr h bs else []
+  if !E2E.integrity kind bs inner rowOk then
+    return s!"prot {id} err:wire_corrupt"
+  if let some why := E2E.classifyID nums (E2E.field bs 0 4) then
+    return s!"prot {id} err:{faultStr why}"
+  if route == 3 then
+    let call : E2E.Call :=
+      { clientID := clientId, sent := ⟨sentCounter, sentInc⟩, commstatus := outerStatus }
+    match Rpc.checkEcho call bs with
+    | some .misaddressed => return s!"prot {id} err:misaddressed"
+    | some .stale => return s!"prot {id} err:stale"
+    | some .wrongCall => return s!"prot {id} err:wrong_call"
+    | some _ => return s!"prot {id} err:outer_status"
+    | none =>
+      if br == .headerOnly then
+        let tag := match resultByte with
+          | 1 => "non_value_failed"
+          | 2 => "non_value_final"
+          | _ => "non_value_advisory"
+        return s!"prot {id} err:{tag}"
+  let o1 := Rpc.Owner.held
+  let o2 := Rpc.returnOwner o1 true
+  return s!"prot {id} ok:{h}:{ownerStr o1}:{ownerStr o2}:{encodeHexBytes inner}"
+
 private def evalLine (line : String) : Except String String := do
   let tokens := (line.splitOn " ").filter (!·.isEmpty) |>.toArray
   if tokens.isEmpty then throw "empty line"
@@ -750,6 +865,7 @@ private def evalLine (line : String) : Except String String := do
   | "wait" => evalWait tokens
   | "pipe" => evalPipe tokens
   | "tx" => evalTx tokens
+  | "prot" => evalProt tokens
   | tag => throw s!"unknown vector kind: {tag}"
 
 end UpWireNativeDrt

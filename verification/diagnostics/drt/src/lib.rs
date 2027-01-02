@@ -1,36 +1,51 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Deterministic Rust-vs-Lean Differential Random Testing (DRT) harness for `up-wire-native`.
 //!
-//! Generates 660 deterministic randomized + adversarial boundary vectors across layout geometry,
-//! route setup precedence, storage/access-path overflow checks, truncation/branch selection,
-//! deadline waits, full screen-to-lease pipelines, and single-use transmit storage, evaluates
-//! every vector through `up-wire-native`, and cross-checks 100% verdict-for-verdict agreement
-//! against the compiled Lean 4 `up-wire-native-drt` oracle (`UPProtocol.Spec.Wires.{Native,Lease}`
-//! and `UPProtocol.Spec.Profile.Wires.Native`).
+//! Generates 760 deterministic randomized + adversarial boundary vectors across layout geometry,
+//! route setup precedence & pre-shifted spans, `LeaseEvidence`-backed storage/access-path checks,
+//! truncation/branch selection, deadline waits, full screen-to-lease pipelines (including live
+//! address tie), single-use transmit storage, and Profile 1 protected native leases (`Topic`,
+//! `Request`, `Response`), evaluates every vector through `up-wire-native`, and cross-checks
+//! 100% verdict-for-verdict agreement against the compiled Lean 4 `up-wire-native-drt` oracle
+//! (`UPProtocol.Spec.Wires.{Native,Lease,Profile,Rpc}` and `UPProtocol.Spec.Profile.Wires.Native`).
 
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use up_core::{LeaseEvidence, LoanAccessClass, RefusalCode, UCode, UStatusCode};
+use up_wire_e2e::{
+    DataId, E2eError, E2eProfile1, Incarnation, OriginKind, RefusalKind, ReplyDescriptor,
+    ReplyExpectation, ReplyOutcome, SequenceCounter, SequenceStamp,
+};
 use up_wire_native::{
-    AccessBranch, AccessEvidence, AccessPath, AdmittedExtent, ArrivalFrame, BorrowError,
-    CallTieCheck, CopyMechanism, CopyPlan, CopyPreparation, CopyService, DeadlineBound,
+    AccessBranch, AccessEvidence, AccessPath, AdmittedExtent, ArrivalFrame, BorrowError, CallState,
+    CallTenure, CopyMechanism, CopyPlan, CopyPreparation, CopyService, DeadlineBound,
     DeclarationCheck, EncodingEvidence, ExtentCeiling, FieldSpan, LayoutAgreement, LayoutEvidence,
     NativeLayout, NativeLease, NativeProfile, NativeWire, NativeWireError, PayloadPresence,
-    PeerCompatibility, RegistryState, ReleaseCheck, ReturnStatus, ReturnTiming, ScalarKind,
-    ScreenCheck, SenderMembership, SharingMode, StagingBuffer, StorageKey, StorageReservation,
+    PeerCompatibility, PendingCall, RegistryState, ResponseScreen, ReturnStatus, ReturnTiming,
+    ScalarKind, ScreenCheck, SharingMode, StagingBuffer, StorageKey, StorageReservation,
     TransmitPath, TransmitState, VerifiedShape, WaitPolicy, WaitProgress, WaitSignal, WireSetup,
-    WriterEvidence, WriterExclusion, WriterRequirement,
+    WriterEvidence, WriterRequirement,
 };
 
 /// Fixed seed (`"UPWIRENA"`) for reproducible deterministic DRT vector generation.
 pub const DEFAULT_SEED: u64 = 0x5550_5749_5245_4e41;
 
 /// Minimum total vector count enforced by the DRT harness.
-pub const TOTAL_VECTORS: usize = 660;
+pub const TOTAL_VECTORS: usize = 760;
 
 const POW2_ALIGNS: [u32; 9] = [1, 2, 4, 8, 16, 32, 64, 128, 4096];
+const SENDER_A: DataId = DataId::new(0xd10b_aa8f);
+const SENDER_B: DataId = DataId::new(0x2233_4455);
+const UNDECLARED: DataId = DataId::new(0xdead_beef);
+const CLIENT_ID: DataId = DataId::new(0x0011_2233);
+const DECLARED_ONE: [DataId; 1] = [SENDER_A];
+const DECLARED_TWO: [DataId; 2] = [SENDER_A, SENDER_B];
+
+#[repr(align(64))]
+struct AlignedBuf<const N: usize>([u8; N]);
 
 /// Single DRT vector paired with its wire input line and expected Rust verdict line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +160,22 @@ fn opt_u64_out(v: Option<u64>) -> String {
     }
 }
 
+fn copy_into(dst: &mut [u8], offset: usize, src: &[u8]) {
+    for (idx, &byte) in src.iter().enumerate() {
+        if let Some(slot) = dst.get_mut(offset.saturating_add(idx)) {
+            *slot = byte;
+        }
+    }
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().saturating_mul(2));
+    for &b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
 fn route_from_code(code: u8) -> NativeProfile {
     match code % 4 {
         0 => NativeProfile::Plain,
@@ -238,6 +269,19 @@ fn borrow_err_str(e: BorrowError) -> &'static str {
         BorrowError::Unprotected => "unprotected",
         BorrowError::Unscreened => "unscreened",
         BorrowError::ProtectedProfile => "protected_profile",
+        BorrowError::PlainProfile => "plain_profile",
+        BorrowError::Wire(E2eError::Corrupt) => "wire_corrupt",
+        BorrowError::Wire(E2eError::UndeclaredId) => "wire_undeclared_id",
+        BorrowError::Wire(E2eError::IdentityMismatch) => "wire_identity_mismatch",
+        BorrowError::Wire(_) => "wire_other",
+        BorrowError::Misaddressed => "misaddressed",
+        BorrowError::Stale => "stale",
+        BorrowError::WrongCall => "wrong_call",
+        BorrowError::OuterStatus => "outer_status",
+        BorrowError::NonValueResponse(ReplyOutcome::Failed(_)) => "non_value_failed",
+        BorrowError::NonValueResponse(ReplyOutcome::FinalRefusal(_)) => "non_value_final",
+        BorrowError::NonValueResponse(ReplyOutcome::AdvisoryRefusal(_)) => "non_value_advisory",
+        BorrowError::NonValueResponse(ReplyOutcome::Value) => "non_value_value",
     }
 }
 
@@ -287,8 +331,8 @@ struct FrameFields {
     b39: u8,
 }
 
-fn mk_frame_bytes(f: FrameFields) -> Vec<u8> {
-    let mut out = vec![0u8; f.len];
+fn write_frame_fields(out: &mut [u8], f: FrameFields) {
+    out.fill(0);
     let b4_be = f.b4.to_be_bytes();
     for (offset, byte) in b4_be.iter().enumerate() {
         if let Some(slot) = out.get_mut(4 + offset) {
@@ -317,6 +361,11 @@ fn mk_frame_bytes(f: FrameFields) -> Vec<u8> {
     if let Some(slot) = out.get_mut(39) {
         *slot = f.b39;
     }
+}
+
+fn mk_frame_bytes(f: FrameFields) -> Vec<u8> {
+    let mut out = vec![0u8; f.len];
+    write_frame_fields(&mut out, f);
     out
 }
 
@@ -488,7 +537,6 @@ fn eval_geom_case(
 
 fn generate_geom_cases(rng: &mut Rng) -> Vec<DrtCase> {
     let mut cases = Vec::with_capacity(100);
-    // 25 explicit boundary & adversarial geometry vectors.
     let boundaries: [(u8, u32, u32, u32, u64, Vec<FieldSpan>); 25] = [
         (0, 0, 0, 0, 8192, vec![]),
         (1, 8, 3, 32, 8192, vec![FieldSpan { offset: 0, size: 8 }]),
@@ -758,6 +806,27 @@ fn eval_setup_case(id: String, p: SetupParams) -> Result<DrtCase, String> {
         1 => RegistryState::Invalid,
         _ => RegistryState::Registered(p.reg_id),
     };
+    let valid_span = [FieldSpan {
+        offset: 0,
+        size: p.size,
+    }];
+    let bad_span = [FieldSpan { offset: 0, size: 0 }];
+    let spans: Option<&[FieldSpan]> = match p.rel % 3 {
+        0 => {
+            if p.size == 0 {
+                Some(&[])
+            } else {
+                Some(&valid_span)
+            }
+        }
+        1 => None,
+        _ => Some(&bad_span),
+    };
+    let senders: &[DataId] = if matches!(route, NativeProfile::Plain) {
+        &[]
+    } else {
+        &DECLARED_ONE
+    };
     let req = WireSetup {
         route,
         ceiling: ExtentCeiling::new(p.ceil),
@@ -773,11 +842,7 @@ fn eval_setup_case(id: String, p: SetupParams) -> Result<DrtCase, String> {
             } else {
                 DeclarationCheck::Rejected
             },
-            release: match p.rel % 3 {
-                0 => ReleaseCheck::Complete,
-                1 => ReleaseCheck::Missing,
-                _ => ReleaseCheck::Inconsistent,
-            },
+            spans,
         },
         encoding: EncodingEvidence {
             encoding_id: p.enc,
@@ -792,6 +857,7 @@ fn eval_setup_case(id: String, p: SetupParams) -> Result<DrtCase, String> {
             generation: 0,
             selector: None,
         },
+        declared_senders: senders,
     };
 
     let input = format!(
@@ -811,7 +877,23 @@ fn eval_setup_case(id: String, p: SetupParams) -> Result<DrtCase, String> {
 
     let elig = access_path.is_eligible(&layout, route.header_len(), copy_service);
     let setup_res = match NativeWire::setup(&req) {
-        Ok(_) => "ok".to_owned(),
+        Ok(wire) => {
+            if !matches!(route, NativeProfile::Plain) && p.size > 0 {
+                let expected_gap = usize::try_from(
+                    layout
+                        .value_offset(route.header_len())
+                        .saturating_sub(u64::from(route.header_len())),
+                )
+                .unwrap_or(0);
+                let first_off = wire.covered_spans().first().map(|s| s.offset);
+                if first_off != Some(expected_gap) {
+                    return Err(format!(
+                        "setup {id}: pre-shifted span offset {first_off:?} != {expected_gap}"
+                    ));
+                }
+            }
+            "ok".to_owned()
+        }
         Err(e) => format!("err_{}", wire_err_str(e)),
     };
     let profile_wrap = if p.path.kind == 1
@@ -864,8 +946,8 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     };
     let exact_u64_copy = PathSpec {
         kind: 1,
-        p1: u64::MAX - 63, // divisible by 1, wait: u64::MAX - 63 = 2^64 - 64, divisible by 64!
-        p2: 63,            // dest + cap = u64::MAX (non-wrapping!)
+        p1: u64::MAX - 63,
+        p2: 63,
         p3: 1,
         p4: 1,
         p5: 0,
@@ -873,8 +955,8 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     };
     let wrap_by_one_copy = PathSpec {
         kind: 1,
-        p1: u64::MAX - 63, // 2^64 - 64, aligned to 64
-        p2: 64,            // dest + cap = 2^64 (wraps by 1!)
+        p1: u64::MAX - 63,
+        p2: 64,
         p3: 1,
         p4: 1,
         p5: 0,
@@ -882,7 +964,6 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     };
 
     let boundaries = [
-        // Valid Plain (enc=0 and enc=0xf000..=0xfffe)
         SetupParams {
             route: 0,
             ceil: 8192,
@@ -922,7 +1003,6 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             reg_id: 0xffff,
             path: good_direct,
         },
-        // Plain bad enc
         SetupParams {
             route: 0,
             ceil: 8192,
@@ -962,7 +1042,6 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             reg_id: 0,
             path: good_direct,
         },
-        // Protected out-of-range Registered(0xffff) and Registered(0xefff)
         SetupParams {
             route: 1,
             ceil: 8192,
@@ -1028,7 +1107,6 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             reg_id: 0xf001,
             path: good_direct,
         },
-        // Valid protected Topic, Request, Response
         SetupParams {
             route: 1,
             ceil: 8192,
@@ -1068,7 +1146,6 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             reg_id: 0xf001,
             path: good_copy,
         },
-        // Extent ceiling boundary (exact vs +1)
         SetupParams {
             route: 1,
             ceil: 8192,
@@ -1108,7 +1185,6 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             reg_id: 0xf001,
             path: good_direct,
         },
-        // 64-bit copy-destination overflow boundaries
         SetupParams {
             route: 1,
             ceil: 8192,
@@ -1148,7 +1224,6 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             reg_id: 0,
             path: wrap_by_one_copy,
         },
-        // Precedence collisions (every failure vs next gate)
         SetupParams {
             route: 1,
             ceil: 40,
@@ -1252,7 +1327,6 @@ fn generate_setup_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
         let align = POW2_ALIGNS.get(rng.range_usize(6)).copied().unwrap_or(8);
         let agree = rng.range_u64(5) != 0;
         let decl = rng.range_u64(5) != 0;
-        // Keep `size` a multiple of `align` whenever `decl` is true so `Identity.structured` holds.
         let mult = u32::try_from(rng.range_u64(140)).unwrap_or(1);
         let size = if decl {
             mult.saturating_mul(align)
@@ -1362,9 +1436,9 @@ struct AccessParams {
     size: u32,
     align: u32,
     path: PathSpec,
-    base: u64,
-    cap: u64,
-    init: u64,
+    base: usize,
+    cap: u32,
+    init: u32,
     generation: u64,
     plen: u64,
     pres: bool,
@@ -1377,25 +1451,28 @@ fn eval_access_case(id: String, p: AccessParams) -> Result<DrtCase, String> {
     let layout =
         NativeLayout::new(p.size, p.align).map_err(|_| format!("access {id}: non-pow2 align"))?;
     let (path, svc) = p.path.to_rust();
-    let frame = ArrivalFrame {
-        base: p.base,
-        capacity: p.cap,
-        initialized: p.init,
-        generation: p.generation,
-        payload_len: p.plen,
-        presence: if p.pres {
+    let frame_res = ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: p.base,
+            payload_align: 1,
+            extent: p.cap,
+            initialized_len: p.init,
+            generation: p.generation,
+            access_class: if p.excl {
+                LoanAccessClass::Held
+            } else {
+                LoanAccessClass::SourceAccess
+            },
+        },
+        p.plen,
+        if p.pres {
             PayloadPresence::Present
         } else {
             PayloadPresence::Absent
         },
-        exclusion: if p.excl {
-            WriterExclusion::Exclusive
-        } else {
-            WriterExclusion::Shared
-        },
-        encoding_id: 0,
-        writer: None,
-    };
+        0,
+        None,
+    );
     let staged = match p.staged_code % 4 {
         0 => None,
         1 => Some(AdmittedExtent::Value),
@@ -1403,6 +1480,8 @@ fn eval_access_case(id: String, p: AccessParams) -> Result<DrtCase, String> {
         _ => Some(AdmittedExtent::EqualExtent),
     };
     let plan = CopyPlan::record(staged, p.wlen);
+    let sh = plan.staged_header_bytes();
+    let cp = plan.copied_payload_bytes();
 
     let input = format!(
         "access {id} {} {} {} {} {} {} {} {} {} {} {} {} 0",
@@ -1420,24 +1499,35 @@ fn eval_access_case(id: String, p: AccessParams) -> Result<DrtCase, String> {
         opt_u64_in(p.wlen),
     );
 
-    let st_ok = frame.storage_ok();
-    let pm_ok = path.permits(&layout, &frame, svc);
-    let prof_legal = if st_ok && pm_ok { "1" } else { "na" };
-    let judged = path.judged_address(&frame);
-    let key = StorageKey::for_frame(&frame, &path);
-    let sh = plan.staged_header_bytes();
-    let cp = plan.copied_payload_bytes();
-
-    let rust_verdict = format!(
-        "access {id} {} {} {prof_legal} {judged} {} {} {} {} {}",
-        b_str(st_ok),
-        b_str(pm_ok),
-        key.base(),
-        key.generation(),
-        key.backing(),
-        opt_u64_out(sh),
-        opt_u64_out(cp)
-    );
+    let rust_verdict = match frame_res {
+        Err(NativeWireError::Storage) => {
+            format!(
+                "access {id} err_storage {} {}",
+                opt_u64_out(sh),
+                opt_u64_out(cp)
+            )
+        }
+        Err(other) => {
+            return Err(format!("access {id}: unexpected ctor error {other}"));
+        }
+        Ok(frame) => {
+            let st_ok = frame.storage_ok();
+            let pm_ok = path.permits(&layout, &frame, svc);
+            let prof_legal = if st_ok && pm_ok { "1" } else { "na" };
+            let judged = path.judged_address(&frame);
+            let key = StorageKey::for_frame(&frame, &path);
+            format!(
+                "access {id} ok {} {} {prof_legal} {judged} {} {} {} {} {}",
+                b_str(st_ok),
+                b_str(pm_ok),
+                key.base(),
+                key.generation(),
+                key.backing(),
+                opt_u64_out(sh),
+                opt_u64_out(cp)
+            )
+        }
+    };
     Ok(DrtCase {
         id,
         input,
@@ -1467,7 +1557,6 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     };
 
     let boundaries = [
-        // Null base refused even for 0-byte present payload
         AccessParams {
             size: 0,
             align: 8,
@@ -1482,7 +1571,6 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             staged_code: 0,
             wlen: None,
         },
-        // Present 0-byte payload at non-null base accepted
         AccessParams {
             size: 0,
             align: 8,
@@ -1497,12 +1585,11 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             staged_code: 1,
             wlen: Some(0),
         },
-        // Base + cap wrapping boundaries
         AccessParams {
             size: 8,
             align: 8,
             path: direct_ok,
-            base: u64::MAX,
+            base: usize::MAX,
             cap: 0,
             init: 0,
             generation: 3,
@@ -1516,7 +1603,7 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             size: 8,
             align: 8,
             path: direct_ok,
-            base: u64::MAX,
+            base: usize::MAX,
             cap: 1,
             init: 1,
             generation: 4,
@@ -1530,7 +1617,7 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             size: 8,
             align: 8,
             path: direct_ok,
-            base: u64::MAX - 63,
+            base: usize::MAX - 63,
             cap: 64,
             init: 64,
             generation: 5,
@@ -1544,7 +1631,7 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             size: 8,
             align: 8,
             path: direct_ok,
-            base: u64::MAX - 64,
+            base: usize::MAX - 64,
             cap: 64,
             init: 64,
             generation: 6,
@@ -1554,7 +1641,6 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             staged_code: 1,
             wlen: Some(8),
         },
-        // Disjointness exact adjacency (dest=[1024,1088))
         AccessParams {
             size: 8,
             align: 8,
@@ -1611,7 +1697,6 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             staged_code: 2,
             wlen: Some(48),
         },
-        // Aliased zero-cap copy (dest == base)
         AccessParams {
             size: 0,
             align: 8,
@@ -1634,7 +1719,6 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             staged_code: 3,
             wlen: Some(0),
         },
-        // Copy dest wrapping
         AccessParams {
             size: 8,
             align: 8,
@@ -1657,7 +1741,6 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             staged_code: 0,
             wlen: Some(8),
         },
-        // Absent payload / insufficient init / insufficient cap / Shared direct
         AccessParams {
             size: 8,
             align: 8,
@@ -1784,28 +1867,28 @@ fn generate_access_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
                 svc,
             }
         };
-        let base = match rng.range_u64(7) {
+        let base: usize = match rng.range_u64(7) {
             0 => 0,
-            1 => u64::MAX - 31,
+            1 => usize::MAX - 31,
             2 => 1024,
             3 => 1088,
             4 => 4096,
-            _ => (rng.range_u64(64) + 1) * 64,
+            _ => (rng.range_usize(64) + 1) * 64,
         };
-        let cap = match rng.range_u64(5) {
+        let cap: u32 = match rng.range_u64(5) {
             0 => 0,
             1 => 64,
             2 => 128,
             3 => 512,
-            _ => rng.range_u64(256),
+            _ => u32::try_from(rng.range_u64(256)).unwrap_or(64),
         };
-        let init = if rng.next_bool() {
+        let init: u32 = if rng.range_u64(5) != 0 {
             cap
         } else {
-            rng.range_u64(256)
+            u32::try_from(rng.range_u64(256)).unwrap_or(0)
         };
         let plen = if rng.next_bool() {
-            rng.range_u64(cap.min(256) + 1)
+            rng.range_u64(u64::from(cap).min(256) + 1)
         } else {
             rng.range_u64(300)
         };
@@ -1912,7 +1995,6 @@ fn eval_branch_case(id: String, p: BranchParams) -> Result<DrtCase, String> {
 
 fn generate_branch_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     let mut cases = Vec::with_capacity(100);
-    // Explicit truncation boundaries (`0, 1, 28, 29, 30, 31, 32, 47, 48, 49`) across routes & extents.
     let trunc_lens: [usize; 10] = [0, 1, 28, 29, 30, 31, 32, 47, 48, 49];
     for (i, &flen) in trunc_lens.iter().enumerate() {
         for route in 0..4u8 {
@@ -2088,7 +2170,6 @@ fn eval_wait_case(id: String, p: WaitParams) -> DrtCase {
 
 fn generate_wait_cases(rng: &mut Rng) -> Vec<DrtCase> {
     let mut cases = Vec::with_capacity(100);
-    // Exact boundary waits: Idle, exact tie (0==0, MAX==MAX), 1 past, None clock, Response w/ expired TTL.
     let boundary_waits = [
         WaitSpec {
             kind: 0,
@@ -2210,6 +2291,16 @@ fn generate_wait_cases(rng: &mut Rng) -> Vec<DrtCase> {
 }
 
 #[derive(Debug, Clone, Copy)]
+enum PipeAddrMode {
+    Aligned,
+    MisalignedPlus1,
+    OverlapDest,
+    DetachedImage,
+    NullBase,
+    WrapBase,
+}
+
+#[derive(Debug, Clone, Copy)]
 struct PipeParams {
     route: u8,
     size: u32,
@@ -2219,11 +2310,10 @@ struct PipeParams {
     wgen: u64,
     wsel: Option<u64>,
     path_kind: u8,
-    dest: u64,
+    addr_mode: PipeAddrMode,
     dcap: u64,
-    base: u64,
-    cap: u64,
-    init: u64,
+    cap: u32,
+    init: u32,
     generation: u64,
     plen: usize,
     pres: bool,
@@ -2249,6 +2339,49 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
     let layout =
         NativeLayout::new(p.size, p.align).map_err(|_| format!("pipe {id}: non-pow2 align"))?;
     let route = route_from_code(p.route);
+    let mut src_buf = AlignedBuf([0u8; 256]);
+    let mut dst_buf = AlignedBuf([0u8; 256]);
+    let mut det_buf = AlignedBuf([0u8; 256]);
+    let fields = FrameFields {
+        len: p.img_len.min(256),
+        b4: 0,
+        b28: 3,
+        b29: p.b29,
+        b30: p.b30,
+        b32: 0,
+        b33: 0,
+        b39: 0,
+    };
+    let img_len = p.img_len.min(256);
+    if matches!(p.addr_mode, PipeAddrMode::MisalignedPlus1) {
+        if let Some(s) = src_buf
+            .0
+            .get_mut(1..1usize.saturating_add(img_len).min(256))
+        {
+            write_frame_fields(s, fields);
+        }
+    } else if let Some(s) = src_buf.0.get_mut(..img_len) {
+        write_frame_fields(s, fields);
+    }
+    if let Some(s) = dst_buf.0.get_mut(..img_len) {
+        write_frame_fields(s, fields);
+    }
+    if let Some(s) = det_buf.0.get_mut(..img_len) {
+        write_frame_fields(s, fields);
+    }
+
+    let src_addr = src_buf.0.as_ptr().addr();
+    let dst_addr = dst_buf.0.as_ptr().addr();
+    let base_usize = match p.addr_mode {
+        PipeAddrMode::Aligned | PipeAddrMode::DetachedImage => src_addr,
+        PipeAddrMode::MisalignedPlus1 => src_addr.saturating_add(1),
+        PipeAddrMode::OverlapDest => dst_addr,
+        PipeAddrMode::NullBase => 0,
+        PipeAddrMode::WrapBase => usize::MAX - 4,
+    };
+    let dest_u64 = u64::try_from(dst_addr).unwrap_or(4096);
+    let base_u64 = u64::try_from(base_usize).unwrap_or(0);
+
     let access_path = if p.path_kind == 0 {
         AccessPath::Direct(PeerCompatibility {
             writer_level: Some(3),
@@ -2258,13 +2391,25 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
         })
     } else {
         AccessPath::PrivateCopy(CopyPreparation {
-            destination: p.dest,
+            destination: dest_u64,
             capacity: p.dcap,
             reservation: StorageReservation::Reserved,
             mechanism: CopyMechanism::RaceFree,
         })
     };
     let is_plain = matches!(route, NativeProfile::Plain);
+    let valid_span = [FieldSpan {
+        offset: 0,
+        size: p.size,
+    }];
+    let spans: Option<&[FieldSpan]> = if is_plain {
+        None
+    } else if p.size == 0 {
+        Some(&[])
+    } else {
+        Some(&valid_span)
+    };
+    let senders: &[DataId] = if is_plain { &[] } else { &DECLARED_ONE };
     let setup = WireSetup {
         route,
         ceiling: ExtentCeiling::V1,
@@ -2272,11 +2417,7 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
             value: layout,
             agreement: LayoutAgreement::Matching,
             declaration: DeclarationCheck::Flattened,
-            release: if is_plain {
-                ReleaseCheck::Missing
-            } else {
-                ReleaseCheck::Complete
-            },
+            spans,
         },
         encoding: EncodingEvidence {
             encoding_id: p.enc,
@@ -2295,28 +2436,32 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
             generation: p.wgen,
             selector: p.wsel,
         },
+        declared_senders: senders,
     };
     let wire = NativeWire::setup(&setup)
         .map_err(|e| format!("pipe {id}: setup unexpectedly failed: {e}"))?;
 
-    let frame = ArrivalFrame {
-        base: p.base,
-        capacity: p.cap,
-        initialized: p.init,
-        generation: p.generation,
-        payload_len: u64::try_from(p.plen).unwrap_or(0),
-        presence: if p.pres {
+    let frame_res = ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: base_usize,
+            payload_align: 1,
+            extent: p.cap,
+            initialized_len: p.init,
+            generation: p.generation,
+            access_class: if p.excl {
+                LoanAccessClass::Held
+            } else {
+                LoanAccessClass::SourceAccess
+            },
+        },
+        u64::try_from(p.plen).unwrap_or(0),
+        if p.pres {
             PayloadPresence::Present
         } else {
             PayloadPresence::Absent
         },
-        exclusion: if p.excl {
-            WriterExclusion::Exclusive
-        } else {
-            WriterExclusion::Shared
-        },
-        encoding_id: p.fenc,
-        writer: if p.has_fw {
+        p.fenc,
+        if p.has_fw {
             Some(WriterEvidence {
                 fingerprint: p.fwfp,
                 generation: p.fwgen,
@@ -2325,41 +2470,24 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
         } else {
             None
         },
-    };
-    let check = ScreenCheck {
-        wait: p.wait.to_rust(),
-        sender: if p.sender_decl {
-            SenderMembership::Declared
-        } else {
-            SenderMembership::Undeclared
-        },
-        call_tie: if p.tie_match {
-            CallTieCheck::Matched
-        } else {
-            CallTieCheck::Unmatched
-        },
-        call_deadline: p.call_dl,
-        response_created: p.resp_cr,
-        response_ttl: p.resp_ttl,
-    };
-    let image = mk_frame_bytes(FrameFields {
-        len: p.img_len,
-        b4: 0,
-        b28: 3,
-        b29: p.b29,
-        b30: p.b30,
-        b32: 0,
-        b33: 0,
-        b39: 0,
-    });
-    let timing = if p.imm {
-        ReturnTiming::Immediate
+    );
+
+    let image_slice: &[u8] = if matches!(p.addr_mode, PipeAddrMode::DetachedImage) {
+        det_buf.0.get(..img_len).unwrap_or(&[])
+    } else if p.path_kind == 1 {
+        dst_buf.0.get(..img_len).unwrap_or(&[])
+    } else if matches!(p.addr_mode, PipeAddrMode::MisalignedPlus1) {
+        src_buf
+            .0
+            .get(1..1usize.saturating_add(img_len).min(256))
+            .unwrap_or(&[])
     } else {
-        ReturnTiming::Later
+        src_buf.0.get(..img_len).unwrap_or(&[])
     };
+    let img_addr = u64::try_from(image_slice.as_ptr().addr()).unwrap_or(0);
 
     let input = format!(
-        "pipe {id} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} 0 0 0 0 0",
+        "pipe {id} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} 0 0 0 0",
         p.route % 4,
         p.size,
         p.align,
@@ -2368,9 +2496,9 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
         p.wgen,
         opt_u64_in(p.wsel),
         p.path_kind,
-        p.dest,
+        dest_u64,
         p.dcap,
-        p.base,
+        base_u64,
         p.cap,
         p.init,
         p.generation,
@@ -2388,11 +2516,72 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
         p.call_dl,
         opt_u64_in(p.resp_cr),
         opt_u64_in(p.resp_ttl),
-        p.img_len,
+        image_slice.len(),
         p.b29,
         p.b30,
-        b_str(p.imm)
+        b_str(p.imm),
+        img_addr,
     );
+
+    let frame = match frame_res {
+        Err(NativeWireError::Storage) => {
+            return Ok(DrtCase {
+                id: id.clone(),
+                input,
+                rust_verdict: format!("pipe {id} frame_err_storage"),
+            });
+        }
+        Err(other) => {
+            return Err(format!("pipe {id}: unexpected ArrivalFrame error: {other}"));
+        }
+        Ok(frame) => frame,
+    };
+
+    let sender_id = if p.sender_decl { SENDER_A } else { UNDECLARED };
+    let dummy_stamp = SequenceStamp::new(
+        SequenceCounter::new(1).map_err(|e| format!("{e}"))?,
+        Incarnation::new(1).map_err(|e| format!("{e}"))?,
+    );
+    let tenure = CallTenure {
+        method: 0x8000,
+        request_id: 1,
+        generation: 1,
+    };
+    let check = match route {
+        NativeProfile::Plain => ScreenCheck::plain(p.wait.to_rust()),
+        NativeProfile::Topic | NativeProfile::Request => {
+            ScreenCheck::ingress(p.wait.to_rust(), sender_id)
+        }
+        NativeProfile::Response => ScreenCheck::response(
+            p.wait.to_rust(),
+            sender_id,
+            ResponseScreen {
+                call: PendingCall {
+                    tenure,
+                    route_method: 0x8000,
+                    state: if p.tie_match {
+                        CallState::Open
+                    } else {
+                        CallState::Closed
+                    },
+                    deadline: p.call_dl,
+                    reply: ReplyExpectation {
+                        client_id: CLIENT_ID,
+                        sent_stamp: dummy_stamp,
+                        outer_commstatus: UStatusCode::OK,
+                    },
+                },
+                observed: tenure,
+                response_created: p.resp_cr,
+                response_ttl: p.resp_ttl,
+            },
+        ),
+    };
+    let timing = if p.imm {
+        ReturnTiming::Immediate
+    } else {
+        ReturnTiming::Later
+    };
 
     let vid_str = match wire.value_identity(&frame) {
         Ok(()) => "ok".to_owned(),
@@ -2406,7 +2595,7 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
             Ok(pa) => {
                 let ext = pa.extent();
                 let was_screened = pa.is_screened();
-                match pa.postcopy(&image) {
+                match pa.postcopy(image_slice) {
                     Err((retry, we)) => {
                         if retry.extent() != ext || retry.is_screened() != was_screened {
                             return Err(format!(
@@ -2419,6 +2608,9 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
                         let br = adm.branch();
                         if !adm.is_screened() {
                             return Err(format!("pipe {id}: admitted arrival lost screened flag"));
+                        }
+                        if is_plain != adm.plain_image().is_some() {
+                            return Err(format!("pipe {id}: plain_image availability mismatch"));
                         }
                         match NativeLease::issue_plain(adm) {
                             Err(be) => format!(
@@ -2451,7 +2643,7 @@ fn eval_pipe_case(id: String, p: PipeParams) -> Result<DrtCase, String> {
         },
     };
 
-    let unscr_stage = match wire.preflight(&frame, &image) {
+    let unscr_stage = match wire.preflight(&frame, image_slice) {
         Err(we) => format!("unscr_err:{}", wire_err_str(we)),
         Ok(adm) => match NativeLease::issue_plain(adm) {
             Err(BorrowError::Unscreened) => "unscr_refused".to_owned(),
@@ -2499,9 +2691,8 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
         wgen: 1,
         wsel: None,
         path_kind: 0,
-        dest: 4096,
+        addr_mode: PipeAddrMode::Aligned,
         dcap: 256,
-        base: 256,
         cap: 128,
         init: 128,
         generation: 9,
@@ -2526,16 +2717,13 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     };
 
     let boundaries = [
-        // 0: Screened Plain direct -> Held -> Returned
         base_ok,
-        // 1: Screened Plain PrivateCopy -> Held -> Deferred
         PipeParams {
             path_kind: 1,
             excl: false,
             imm: false,
             ..base_ok
         },
-        // 2: Screened Topic -> ProtectedProfile at issue_plain
         PipeParams {
             route: 1,
             enc: 0xf001,
@@ -2544,7 +2732,6 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             img_len: 40,
             ..base_ok
         },
-        // 3: Screened Request -> ProtectedProfile at issue_plain
         PipeParams {
             route: 2,
             enc: 0xf002,
@@ -2553,7 +2740,6 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             img_len: 56,
             ..base_ok
         },
-        // 4: Screened Response Value -> ProtectedProfile
         PipeParams {
             route: 3,
             enc: 0xf003,
@@ -2563,19 +2749,17 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             wait: wait_resp_ok,
             ..base_ok
         },
-        // 5: Screened Response HeaderOnly (unaligned base & missing writer still admitted!)
         PipeParams {
             route: 3,
             enc: 0xf003,
             fenc: 0xf003,
-            base: 257,
+            addr_mode: PipeAddrMode::MisalignedPlus1,
             plen: 48,
             img_len: 48,
             has_fw: false,
             wait: wait_resp_ok,
             ..base_ok
         },
-        // 6: Equal-extent Response (size=0, E=H=48) Value branch with bad writer -> Writer
         PipeParams {
             route: 3,
             size: 0,
@@ -2587,7 +2771,6 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             wait: wait_resp_ok,
             ..base_ok
         },
-        // 7: Equal-extent Response HeaderOnly branch (b29=1) with bad writer -> admitted -> ProtectedProfile
         PipeParams {
             route: 3,
             size: 0,
@@ -2600,7 +2783,6 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             wait: wait_resp_ok,
             ..base_ok
         },
-        // 8..14: Response gate precedence (Tie, Membership, Clock, Deadline, ResponseAge, Operation, Unprotected)
         PipeParams {
             route: 3,
             enc: 0xf003,
@@ -2678,7 +2860,6 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             },
             ..base_ok
         },
-        // 15: Response age u64::MAX overflow (created + ttl > u64::MAX => NOT aged!)
         PipeParams {
             route: 3,
             enc: 0xf003,
@@ -2690,7 +2871,6 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             wait: wait_resp_ok,
             ..base_ok
         },
-        // 16: Response age ttl=Some(0) with created=None => NOT aged!
         PipeParams {
             route: 3,
             enc: 0xf003,
@@ -2702,28 +2882,18 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             wait: wait_resp_ok,
             ..base_ok
         },
-        // 17: Protected Topic inner-address overflow (`judgedAddress + offset > u64::MAX`)
+        // Detached image fails postcopy address tie with Storage!
         PipeParams {
-            route: 1,
-            size: 0,
-            align: 1,
-            enc: 0xf001,
-            fenc: 0xf001,
-            base: u64::MAX - 16,
-            cap: 16,
-            init: 16,
-            plen: 32,
-            img_len: 32,
+            route: 0,
+            addr_mode: PipeAddrMode::DetachedImage,
             ..base_ok
         },
-        // 18: Postcopy truncated image (img_len < plen)
         PipeParams {
             route: 0,
             plen: 8,
             img_len: 7,
             ..base_ok
         },
-        // 19: Plain absent payload vs bad encoding
         PipeParams {
             route: 0,
             pres: false,
@@ -2736,10 +2906,18 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             fenc: 0xf001,
             ..base_ok
         },
-        // 20: Wrapping base + cap on Plain -> Storage
         PipeParams {
             route: 0,
-            base: u64::MAX - 4,
+            addr_mode: PipeAddrMode::WrapBase,
+            cap: 8,
+            init: 8,
+            plen: 8,
+            img_len: 8,
+            ..base_ok
+        },
+        PipeParams {
+            route: 0,
+            addr_mode: PipeAddrMode::NullBase,
             cap: 8,
             init: 8,
             plen: 8,
@@ -2755,8 +2933,8 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     while cases.len() < 100 {
         let idx = cases.len();
         let route = (rng.next_u64() % 4) as u8;
-        let align = POW2_ALIGNS.get(rng.range_usize(4)).copied().unwrap_or(8); // 1,2,4,8
-        let size = u32::try_from(rng.range_u64(4)).unwrap_or(1) * align; // 0..24, multiple of align
+        let align = POW2_ALIGNS.get(rng.range_usize(4)).copied().unwrap_or(8);
+        let size = u32::try_from(rng.range_u64(4)).unwrap_or(1) * align;
         let hdr: usize = match route {
             0 => 0,
             1 => 32,
@@ -2774,19 +2952,18 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
         let wgen = rng.range_u64(3);
         let wsel = if rng.next_bool() { None } else { Some(42) };
         let path_kind = u8::from(rng.next_bool());
-        let dest = 4096u64;
         let dcap = 256u64;
-        let base = match rng.range_u64(7) {
-            0 => 0,
-            1 => 256,
-            2 => 257,           // misaligned for align >= 2
-            3 => 4096,          // overlaps copy dest
-            4 => u64::MAX - 15, // wraps with cap=64
-            _ => 512,
+        let addr_mode = match rng.range_u64(8) {
+            0 => PipeAddrMode::NullBase,
+            1 => PipeAddrMode::MisalignedPlus1,
+            2 => PipeAddrMode::OverlapDest,
+            3 => PipeAddrMode::DetachedImage,
+            4 => PipeAddrMode::WrapBase,
+            _ => PipeAddrMode::Aligned,
         };
-        let cap = match rng.range_u64(4) {
+        let cap: u32 = match rng.range_u64(4) {
             0 => 128,
-            1 => u64::try_from(ext).unwrap_or(64),
+            1 => u32::try_from(ext).unwrap_or(64),
             2 => 32,
             _ => 256,
         };
@@ -2890,9 +3067,8 @@ fn generate_pipe_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
                 wgen,
                 wsel,
                 path_kind,
-                dest,
+                addr_mode,
                 dcap,
-                base,
                 cap,
                 init,
                 generation,
@@ -2940,6 +3116,18 @@ fn eval_tx_case(id: String, p: TxParams) -> Result<DrtCase, String> {
     let route = route_from_code(p.route);
     let is_plain = matches!(route, NativeProfile::Plain);
     let enc = if is_plain { 0 } else { 0xf001 };
+    let valid_span = [FieldSpan {
+        offset: 0,
+        size: p.size,
+    }];
+    let spans: Option<&[FieldSpan]> = if is_plain {
+        None
+    } else if p.size == 0 {
+        Some(&[])
+    } else {
+        Some(&valid_span)
+    };
+    let senders: &[DataId] = if is_plain { &[] } else { &DECLARED_ONE };
     let setup = WireSetup {
         route,
         ceiling: ExtentCeiling::V1,
@@ -2947,11 +3135,7 @@ fn eval_tx_case(id: String, p: TxParams) -> Result<DrtCase, String> {
             value: layout,
             agreement: LayoutAgreement::Matching,
             declaration: DeclarationCheck::Flattened,
-            release: if is_plain {
-                ReleaseCheck::Missing
-            } else {
-                ReleaseCheck::Complete
-            },
+            spans,
         },
         encoding: EncodingEvidence {
             encoding_id: enc,
@@ -2975,6 +3159,7 @@ fn eval_tx_case(id: String, p: TxParams) -> Result<DrtCase, String> {
             generation: 0,
             selector: None,
         },
+        declared_senders: senders,
     };
     let wire = NativeWire::setup(&setup)
         .map_err(|e| format!("tx {id}: setup unexpectedly failed: {e}"))?;
@@ -3129,7 +3314,6 @@ fn generate_tx_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     };
 
     let boundaries = [
-        // Valid HeaderOnly Failed and Control responses
         TxParams {
             route: 3,
             size: 8,
@@ -3154,7 +3338,6 @@ fn generate_tx_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             cap_ov: 56,
             frame: valid_ctrl_only,
         },
-        // Invalid reserved byte 39, invalid length field, truncated 47-byte frame
         TxParams {
             route: 3,
             size: 8,
@@ -3191,7 +3374,6 @@ fn generate_tx_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             cap_ov: 56,
             frame: trunc_47,
         },
-        // Forwarding alignment: aligned to transport (4) but NOT agreed (8) -> Plain OK, Protected refused!
         TxParams {
             route: 0,
             size: 8,
@@ -3225,7 +3407,6 @@ fn generate_tx_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             cap_ov: 56,
             frame: val_56,
         },
-        // Forwarding null addr / zero align / racing
         TxParams {
             route: 0,
             size: 8,
@@ -3262,7 +3443,6 @@ fn generate_tx_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
             cap_ov: 8,
             frame: val_56,
         },
-        // All 5 phases (Pending, Granted, Initialized, Sent, Returned)
         TxParams {
             route: 1,
             size: 8,
@@ -3452,7 +3632,448 @@ fn generate_tx_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
     Ok(cases)
 }
 
-/// Build the complete deterministic 660-vector DRT corpus and evaluate every vector in Rust.
+#[derive(Debug, Clone, Copy)]
+enum ProtMut {
+    Clean,
+    MutateGapAndPadding,
+    FlipCoveredByte,
+    FlipHeaderByte,
+    WrongDeclaredId,
+    UndeclaredId,
+    MisaddressedClient,
+    StaleIncarnation,
+    WrongCallCounter,
+    OuterStatusMismatch,
+    HeaderOnlyFailed,
+    HeaderOnlyFinalRefusal,
+    HeaderOnlyAdvisoryRefusal,
+    ValueBranchRowMismatch,
+    PlainProfileRefused,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ProtParams {
+    route: u8,
+    align: u32,
+    counter: u64,
+    inc: u128,
+    mutation: ProtMut,
+}
+
+fn eval_prot_case(id: String, p: ProtParams) -> Result<DrtCase, String> {
+    let route = if matches!(p.mutation, ProtMut::PlainProfileRefused) {
+        NativeProfile::Plain
+    } else {
+        match p.route % 3 {
+            0 => NativeProfile::Topic,
+            1 => NativeProfile::Request,
+            _ => NativeProfile::Response,
+        }
+    };
+    let spans = [
+        FieldSpan { offset: 0, size: 8 },
+        FieldSpan {
+            offset: 16,
+            size: 8,
+        },
+    ];
+    let layout = NativeLayout::new(32, p.align).map_err(|e| format!("prot {id}: {e}"))?;
+    let is_plain = matches!(route, NativeProfile::Plain);
+    let setup = WireSetup {
+        route,
+        ceiling: ExtentCeiling::V1,
+        value_layout: LayoutEvidence {
+            value: layout,
+            agreement: LayoutAgreement::Matching,
+            declaration: DeclarationCheck::Flattened,
+            spans: if is_plain { None } else { Some(&spans) },
+        },
+        encoding: EncodingEvidence {
+            encoding_id: if is_plain { 0 } else { 0xf001 },
+            registry: if is_plain {
+                RegistryState::Unselected
+            } else {
+                RegistryState::Registered(0xf001)
+            },
+        },
+        access: AccessEvidence {
+            path: AccessPath::Direct(PeerCompatibility {
+                writer_level: Some(3),
+                reader_level: 2,
+                sharing: SharingMode::OneWay,
+                service_level: 2,
+            }),
+            copy_service: None,
+        },
+        writer: WriterRequirement {
+            fingerprint: 0xabcd,
+            generation: 7,
+            selector: None,
+        },
+        declared_senders: if is_plain { &[] } else { &DECLARED_TWO },
+    };
+    let wire = NativeWire::setup(&setup).map_err(|e| format!("prot {id}: setup failed: {e}"))?;
+
+    let hdr_len = usize::try_from(route.header_len()).unwrap_or(0);
+    let val_off = usize::try_from(layout.value_offset(route.header_len())).unwrap_or(0);
+    let outer_len = val_off.saturating_add(32);
+
+    let sent_stamp = SequenceStamp::new(
+        SequenceCounter::new(p.counter).map_err(|e| format!("{e}"))?,
+        Incarnation::new(p.inc).map_err(|e| format!("{e}"))?,
+    );
+    let wire_stamp = match p.mutation {
+        ProtMut::StaleIncarnation => SequenceStamp::new(
+            SequenceCounter::new(p.counter).map_err(|e| format!("{e}"))?,
+            Incarnation::new(p.inc.wrapping_add(1)).map_err(|e| format!("{e}"))?,
+        ),
+        ProtMut::WrongCallCounter => SequenceStamp::new(
+            SequenceCounter::new(p.counter.wrapping_add(1)).map_err(|e| format!("{e}"))?,
+            Incarnation::new(p.inc).map_err(|e| format!("{e}"))?,
+        ),
+        _ => sent_stamp,
+    };
+    let wire_sender = match p.mutation {
+        ProtMut::WrongDeclaredId => SENDER_B,
+        ProtMut::UndeclaredId => UNDECLARED,
+        _ => SENDER_A,
+    };
+    let wire_client = if matches!(p.mutation, ProtMut::MisaddressedClient) {
+        DataId::new(0x9999_9999)
+    } else {
+        CLIENT_ID
+    };
+    let not_found = RefusalCode::from_code(UCode::NotFound)
+        .ok_or_else(|| "missing NotFound refusal code".to_owned())?;
+    let (frame_len, outcome, outer_status, needs_writer) = match (route, p.mutation) {
+        (NativeProfile::Response, ProtMut::HeaderOnlyFailed) => (
+            48usize,
+            ReplyOutcome::Failed(not_found),
+            UStatusCode::NOT_FOUND,
+            false,
+        ),
+        (NativeProfile::Response, ProtMut::HeaderOnlyFinalRefusal) => (
+            48usize,
+            ReplyOutcome::FinalRefusal(RefusalKind::Duplicate),
+            UStatusCode::ABORTED,
+            false,
+        ),
+        (NativeProfile::Response, ProtMut::HeaderOnlyAdvisoryRefusal) => (
+            48usize,
+            ReplyOutcome::AdvisoryRefusal(RefusalKind::Contended),
+            UStatusCode::ABORTED,
+            false,
+        ),
+        (NativeProfile::Response, ProtMut::ValueBranchRowMismatch) => (
+            outer_len,
+            ReplyOutcome::Failed(not_found),
+            UStatusCode::OK,
+            true,
+        ),
+        (NativeProfile::Response, ProtMut::OuterStatusMismatch) => {
+            (outer_len, ReplyOutcome::Value, UStatusCode::INTERNAL, true)
+        }
+        _ => (outer_len, ReplyOutcome::Value, UStatusCode::OK, true),
+    };
+
+    let mut buf = AlignedBuf([0x5Au8; 160]);
+    if frame_len == outer_len {
+        copy_into(&mut buf.0, val_off, b"SPAN_001");
+        copy_into(&mut buf.0, val_off.saturating_add(16), b"SPAN_002");
+    }
+    if !is_plain {
+        let is_hdr_only = frame_len == 48 && matches!(route, NativeProfile::Response);
+        let body = if is_hdr_only {
+            &[][..]
+        } else {
+            buf.0.get(hdr_len..outer_len).unwrap_or(&[])
+        };
+        let cov = if is_hdr_only {
+            &[][..]
+        } else {
+            wire.covered_spans()
+        };
+        let hdr_bytes: Vec<u8> = match route {
+            NativeProfile::Topic => E2eProfile1::protect_origin_spans(
+                OriginKind::Topic,
+                wire_sender,
+                wire_stamp,
+                body,
+                cov,
+            )
+            .map_err(|e| format!("prot {id}: seal topic: {e}"))?
+            .as_bytes()
+            .to_vec(),
+            NativeProfile::Request => E2eProfile1::protect_origin_spans(
+                OriginKind::Request,
+                wire_sender,
+                wire_stamp,
+                body,
+                cov,
+            )
+            .map_err(|e| format!("prot {id}: seal req: {e}"))?
+            .as_bytes()
+            .to_vec(),
+            NativeProfile::Response => E2eProfile1::protect_reply_spans(
+                &ReplyDescriptor {
+                    server_id: wire_sender,
+                    client_id: wire_client,
+                    sent_stamp: wire_stamp,
+                    outcome,
+                },
+                body,
+                cov,
+            )
+            .map_err(|e| format!("prot {id}: seal resp: {e}"))?
+            .as_bytes()
+            .to_vec(),
+            NativeProfile::Plain => Vec::new(),
+        };
+        copy_into(&mut buf.0, 0, &hdr_bytes);
+    }
+
+    match p.mutation {
+        ProtMut::MutateGapAndPadding => {
+            if frame_len == outer_len {
+                for idx in hdr_len..val_off {
+                    if let Some(b) = buf.0.get_mut(idx) {
+                        *b ^= 0xff;
+                    }
+                }
+                for idx in val_off.saturating_add(8)..val_off.saturating_add(16) {
+                    if let Some(b) = buf.0.get_mut(idx) {
+                        *b ^= 0xff;
+                    }
+                }
+                for idx in val_off.saturating_add(24)..val_off.saturating_add(32) {
+                    if let Some(b) = buf.0.get_mut(idx) {
+                        *b ^= 0xff;
+                    }
+                }
+            }
+        }
+        ProtMut::FlipCoveredByte => {
+            if frame_len == outer_len {
+                if let Some(b) = buf.0.get_mut(val_off.saturating_add(17)) {
+                    *b ^= 0x01;
+                }
+            } else if let Some(b) = buf.0.get_mut(40) {
+                *b ^= 0x01;
+            }
+        }
+        ProtMut::FlipHeaderByte => {
+            if let Some(b) = buf.0.get_mut(10) {
+                *b ^= 0x80;
+            }
+        }
+        _ => {}
+    }
+
+    let slice = buf.0.get(..frame_len).unwrap_or(&[]);
+    let frame = ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: slice.as_ptr().addr(),
+            payload_align: p.align,
+            extent: u32::try_from(frame_len).unwrap_or(0),
+            initialized_len: u32::try_from(frame_len).unwrap_or(0),
+            generation: 1,
+            access_class: LoanAccessClass::Held,
+        },
+        u64::try_from(frame_len).unwrap_or(0),
+        PayloadPresence::Present,
+        if is_plain { 0 } else { 0xf001 },
+        if needs_writer {
+            Some(WriterEvidence {
+                fingerprint: 0xabcd,
+                generation: 7,
+                selector: None,
+            })
+        } else {
+            None
+        },
+    )
+    .map_err(|e| format!("prot {id}: frame ctor: {e}"))?;
+
+    let timely = DeadlineBound {
+        limit: 100,
+        observed: Some(50),
+    };
+    let tenure = CallTenure {
+        method: 0x8001,
+        request_id: 9,
+        generation: 2,
+    };
+    let check = match route {
+        NativeProfile::Plain => ScreenCheck::plain(WaitPolicy::Idle),
+        NativeProfile::Topic | NativeProfile::Request => {
+            ScreenCheck::ingress(WaitPolicy::Idle, SENDER_A)
+        }
+        NativeProfile::Response => ScreenCheck::response(
+            WaitPolicy::Bounded {
+                operation: timely,
+                ttl: Some(timely),
+            },
+            SENDER_A,
+            ResponseScreen {
+                call: PendingCall {
+                    tenure,
+                    route_method: 0x8001,
+                    state: CallState::Open,
+                    deadline: 100,
+                    reply: ReplyExpectation {
+                        client_id: CLIENT_ID,
+                        sent_stamp,
+                        outer_commstatus: outer_status,
+                    },
+                },
+                observed: tenure,
+                response_created: None,
+                response_ttl: None,
+            },
+        ),
+    };
+
+    let adm = wire
+        .screen(&frame, &check)
+        .map_err(|e| format!("prot {id}: screen: {e}"))?
+        .preflight(slice)
+        .map_err(|e| format!("prot {id}: preflight: {e}"))?;
+    let route_code: u8 = match route {
+        NativeProfile::Plain => 0,
+        NativeProfile::Topic => 1,
+        NativeProfile::Request => 2,
+        NativeProfile::Response => 3,
+    };
+    let input = format!(
+        "prot {id} {route_code} 32 {} {} {} {} {} {} {} {} {}",
+        p.align,
+        SENDER_A.raw,
+        SENDER_B.raw,
+        CLIENT_ID.raw,
+        sent_stamp.counter.get(),
+        sent_stamp.incarnation.get(),
+        outer_status.raw_code(),
+        hex_encode(slice),
+        b_str(adm.plain_image().is_none()),
+    );
+
+    let rust_verdict = match NativeLease::issue_protected(adm) {
+        Err(be) => format!("prot {id} err:{}", borrow_err_str(be)),
+        Ok(lease) => {
+            let mut covered_bytes = Vec::new();
+            for i in 0..lease.span_count() {
+                if let Some(sp) = lease.span(i) {
+                    covered_bytes.extend_from_slice(sp);
+                }
+            }
+            let hlen = lease.header_len();
+            let o1 = lease.owner();
+            let o2 = lease.release(ReturnTiming::Immediate).owner();
+            format!(
+                "prot {id} ok:{hlen}:{}:{}:{}",
+                owner_str(o1),
+                owner_str(o2),
+                hex_encode(&covered_bytes)
+            )
+        }
+    };
+    Ok(DrtCase {
+        id,
+        input,
+        rust_verdict,
+    })
+}
+
+fn generate_prot_cases(rng: &mut Rng) -> Result<Vec<DrtCase>, String> {
+    let mut cases = Vec::with_capacity(100);
+    let fixed_muts = [
+        ProtMut::Clean,
+        ProtMut::MutateGapAndPadding,
+        ProtMut::FlipCoveredByte,
+        ProtMut::FlipHeaderByte,
+        ProtMut::WrongDeclaredId,
+        ProtMut::UndeclaredId,
+    ];
+    for route in 0..3u8 {
+        for &align in &[8u32, 64u32] {
+            for &m in &fixed_muts {
+                let idx = cases.len();
+                cases.push(eval_prot_case(
+                    format!("prot_{idx:03}"),
+                    ProtParams {
+                        route,
+                        align,
+                        counter: u64::try_from(idx + 1).unwrap_or(1),
+                        inc: 0x0011_2233_4455_6677_8899u128 + u128::try_from(idx).unwrap_or(0),
+                        mutation: m,
+                    },
+                )?);
+            }
+        }
+    }
+    let resp_muts = [
+        ProtMut::MisaddressedClient,
+        ProtMut::StaleIncarnation,
+        ProtMut::WrongCallCounter,
+        ProtMut::OuterStatusMismatch,
+        ProtMut::HeaderOnlyFailed,
+        ProtMut::HeaderOnlyFinalRefusal,
+        ProtMut::HeaderOnlyAdvisoryRefusal,
+        ProtMut::ValueBranchRowMismatch,
+        ProtMut::PlainProfileRefused,
+    ];
+    for &m in &resp_muts {
+        let idx = cases.len();
+        cases.push(eval_prot_case(
+            format!("prot_{idx:03}"),
+            ProtParams {
+                route: 2,
+                align: 64,
+                counter: u64::try_from(idx + 100).unwrap_or(100),
+                inc: 0x1234_5678_9abc_def0_1122u128,
+                mutation: m,
+            },
+        )?);
+    }
+
+    let aligns = [8u32, 16, 32, 64];
+    while cases.len() < 100 {
+        let idx = cases.len();
+        let route = (rng.next_u64() % 3) as u8;
+        let align = aligns
+            .get(rng.range_usize(aligns.len()))
+            .copied()
+            .unwrap_or(64);
+        let counter = rng.next_u64() & 0x0000_ffff_ffff_ffff;
+        let inc = (u128::from(rng.next_u64()) << 16) | u128::from(rng.next_u64() & 0xffff);
+        let mutation = match rng.range_u64(15) {
+            0..=3 => ProtMut::Clean,
+            4..=6 => ProtMut::MutateGapAndPadding,
+            7 => ProtMut::FlipCoveredByte,
+            8 => ProtMut::FlipHeaderByte,
+            9 => ProtMut::WrongDeclaredId,
+            10 => ProtMut::UndeclaredId,
+            11 if route == 2 => ProtMut::MisaddressedClient,
+            12 if route == 2 => ProtMut::StaleIncarnation,
+            13 if route == 2 => ProtMut::WrongCallCounter,
+            14 if route == 2 => ProtMut::HeaderOnlyFailed,
+            _ => ProtMut::MutateGapAndPadding,
+        };
+        cases.push(eval_prot_case(
+            format!("prot_{idx:03}"),
+            ProtParams {
+                route,
+                align,
+                counter,
+                inc,
+                mutation,
+            },
+        )?);
+    }
+    Ok(cases)
+}
+
+/// Build the complete deterministic 760-vector DRT corpus and evaluate every vector in Rust.
 ///
 /// # Errors
 ///
@@ -3467,6 +4088,7 @@ pub fn generate_corpus(seed: u64) -> Result<Vec<DrtCase>, String> {
     corpus.extend(generate_wait_cases(&mut rng));
     corpus.extend(generate_pipe_cases(&mut rng)?);
     corpus.extend(generate_tx_cases(&mut rng)?);
+    corpus.extend(generate_prot_cases(&mut rng)?);
     if corpus.len() != TOTAL_VECTORS {
         return Err(format!(
             "corpus size mismatch: expected {TOTAL_VECTORS}, got {}",
@@ -3615,11 +4237,9 @@ pub fn verify_comparator_negative_control(cases: &[DrtCase]) -> Result<(), Strin
 ///
 /// Returns an error if the live Lean oracle fails to diverge on any of the 4 perturbed probes.
 pub fn verify_live_oracle_negative_controls(oracle_bin: &Path) -> Result<usize, String> {
-    // 1. Valid pow2 alignment (align=8) in Rust vs non-pow2 (align=3) in Lean.
     let valid_geom = eval_geom_case("neg_geom".to_owned(), 4, 16, 8, 32, 8192, &[]);
     let bad_geom_in = "geom neg_geom 4 16 3 32 8192 0";
 
-    // 2. Non-wrapping copy destination in Rust vs wrapping copy destination in Lean.
     let valid_setup = eval_setup_case(
         "neg_setup".to_owned(),
         SetupParams {
@@ -3651,7 +4271,6 @@ pub fn verify_live_oracle_negative_controls(oracle_bin: &Path) -> Result<usize, 
         u64::MAX - 7
     );
 
-    // 3. Complete 48-byte response frame in Rust vs truncated 47-byte response frame in Lean.
     let valid_branch = eval_branch_case(
         "neg_branch".to_owned(),
         BranchParams {
@@ -3674,7 +4293,6 @@ pub fn verify_live_oracle_negative_controls(oracle_bin: &Path) -> Result<usize, 
     )?;
     let bad_branch_in = "branch neg_branch 3 0 8 48 2 47 48 3 0 0 0 0 0 0";
 
-    // 4. Timely bounded wait in Rust vs expired bounded wait in Lean.
     let valid_wait = eval_wait_case(
         "neg_wait".to_owned(),
         WaitParams {
@@ -3729,7 +4347,7 @@ pub fn default_oracle_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../proofs/.lake/build/bin/up-wire-native-drt")
 }
 
-/// Run the full 660-vector Rust-vs-Lean DRT cross-check plus both negative-control self-checks.
+/// Run the full 760-vector Rust-vs-Lean DRT cross-check plus both negative-control self-checks.
 ///
 /// # Errors
 ///

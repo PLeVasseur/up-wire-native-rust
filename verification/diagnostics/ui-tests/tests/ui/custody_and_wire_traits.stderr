@@ -1,203 +1,288 @@
 error[E0277]: the trait bound `NativeLease: Clone` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:12:21
+  --> tests/ui/custody_and_wire_traits.rs:16:21
    |
-12 |     require_clone::<NativeLease>();
+16 |     require_clone::<NativeLease>();
    |                     ^^^^^^^^^^^ the trait `Clone` is not implemented for `NativeLease`
    |
 note: required by a bound in `require_clone`
-  --> tests/ui/custody_and_wire_traits.rs:7:21
+  --> tests/ui/custody_and_wire_traits.rs:8:21
    |
- 7 | fn require_clone<T: Clone>() {}
+ 8 | fn require_clone<T: Clone>() {}
    |                     ^^^^^ required by this bound in `require_clone`
 
-error[E0277]: the trait bound `ScreenedArrival<'static>: Clone` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:13:21
+error[E0277]: the trait bound `ProtectedLease<'static, 'static>: Clone` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:17:21
    |
-13 |     require_clone::<ScreenedArrival<'static>>();
-   |                     ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `ScreenedArrival<'static>`
+17 |     require_clone::<ProtectedLease<'static, 'static>>();
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `ProtectedLease<'static, 'static>`
    |
 note: required by a bound in `require_clone`
-  --> tests/ui/custody_and_wire_traits.rs:7:21
+  --> tests/ui/custody_and_wire_traits.rs:8:21
    |
- 7 | fn require_clone<T: Clone>() {}
+ 8 | fn require_clone<T: Clone>() {}
    |                     ^^^^^ required by this bound in `require_clone`
 
-error[E0277]: the trait bound `PendingArrival<'static>: Clone` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:14:21
+error[E0277]: the trait bound `ScreenedArrival<'static, 'static>: Clone` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:18:21
    |
-14 |     require_clone::<PendingArrival<'static>>();
-   |                     ^^^^^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `PendingArrival<'static>`
+18 |     require_clone::<ScreenedArrival<'static, 'static>>();
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `ScreenedArrival<'static, 'static>`
    |
 note: required by a bound in `require_clone`
-  --> tests/ui/custody_and_wire_traits.rs:7:21
+  --> tests/ui/custody_and_wire_traits.rs:8:21
    |
- 7 | fn require_clone<T: Clone>() {}
+ 8 | fn require_clone<T: Clone>() {}
    |                     ^^^^^ required by this bound in `require_clone`
 
-error[E0277]: the trait bound `AdmittedArrival<'static>: Clone` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:15:21
+error[E0277]: the trait bound `PendingArrival<'static, 'static>: Clone` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:19:21
    |
-15 |     require_clone::<AdmittedArrival<'static>>();
-   |                     ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `AdmittedArrival<'static>`
+19 |     require_clone::<PendingArrival<'static, 'static>>();
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `PendingArrival<'static, 'static>`
    |
 note: required by a bound in `require_clone`
-  --> tests/ui/custody_and_wire_traits.rs:7:21
+  --> tests/ui/custody_and_wire_traits.rs:8:21
    |
- 7 | fn require_clone<T: Clone>() {}
+ 8 | fn require_clone<T: Clone>() {}
+   |                     ^^^^^ required by this bound in `require_clone`
+
+error[E0277]: the trait bound `AdmittedArrival<'static, 'static>: Clone` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:20:21
+   |
+20 |     require_clone::<AdmittedArrival<'static, 'static>>();
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `AdmittedArrival<'static, 'static>`
+   |
+note: required by a bound in `require_clone`
+  --> tests/ui/custody_and_wire_traits.rs:8:21
+   |
+ 8 | fn require_clone<T: Clone>() {}
    |                     ^^^^^ required by this bound in `require_clone`
 
 error[E0277]: the trait bound `StagingBuffer: Clone` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:16:21
+  --> tests/ui/custody_and_wire_traits.rs:21:21
    |
-16 |     require_clone::<StagingBuffer>();
+21 |     require_clone::<StagingBuffer>();
    |                     ^^^^^^^^^^^^^ the trait `Clone` is not implemented for `StagingBuffer`
    |
 note: required by a bound in `require_clone`
-  --> tests/ui/custody_and_wire_traits.rs:7:21
+  --> tests/ui/custody_and_wire_traits.rs:8:21
    |
- 7 | fn require_clone<T: Clone>() {}
+ 8 | fn require_clone<T: Clone>() {}
    |                     ^^^^^ required by this bound in `require_clone`
 
 error[E0277]: the trait bound `NativeLease: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:18:20
+  --> tests/ui/custody_and_wire_traits.rs:23:20
    |
-18 |     require_copy::<NativeLease>();
+23 |     require_copy::<NativeLease>();
    |                    ^^^^^^^^^^^ the trait `Copy` is not implemented for `NativeLease`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
-error[E0277]: the trait bound `ScreenedArrival<'static>: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:19:20
+error[E0277]: the trait bound `ProtectedLease<'static, 'static>: Copy` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:24:20
    |
-19 |     require_copy::<ScreenedArrival<'static>>();
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `ScreenedArrival<'static>`
+24 |     require_copy::<ProtectedLease<'static, 'static>>();
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `ProtectedLease<'static, 'static>`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
-error[E0277]: the trait bound `PendingArrival<'static>: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:20:20
+error[E0277]: the trait bound `ScreenedArrival<'static, 'static>: Copy` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:25:20
    |
-20 |     require_copy::<PendingArrival<'static>>();
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `PendingArrival<'static>`
+25 |     require_copy::<ScreenedArrival<'static, 'static>>();
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `ScreenedArrival<'static, 'static>`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
-error[E0277]: the trait bound `AdmittedArrival<'static>: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:21:20
+error[E0277]: the trait bound `PendingArrival<'static, 'static>: Copy` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:26:20
    |
-21 |     require_copy::<AdmittedArrival<'static>>();
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `AdmittedArrival<'static>`
+26 |     require_copy::<PendingArrival<'static, 'static>>();
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `PendingArrival<'static, 'static>`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
+   |                    ^^^^ required by this bound in `require_copy`
+
+error[E0277]: the trait bound `AdmittedArrival<'static, 'static>: Copy` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:27:20
+   |
+27 |     require_copy::<AdmittedArrival<'static, 'static>>();
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `AdmittedArrival<'static, 'static>`
+   |
+note: required by a bound in `require_copy`
+  --> tests/ui/custody_and_wire_traits.rs:9:20
+   |
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
 error[E0277]: the trait bound `StagingBuffer: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:22:20
+  --> tests/ui/custody_and_wire_traits.rs:28:20
    |
-22 |     require_copy::<StagingBuffer>();
+28 |     require_copy::<StagingBuffer>();
    |                    ^^^^^^^^^^^^^ the trait `Copy` is not implemented for `StagingBuffer`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
 error[E0277]: the trait bound `NativeWire: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:23:20
+  --> tests/ui/custody_and_wire_traits.rs:29:20
    |
-23 |     require_copy::<NativeWire>();
+29 |     require_copy::<NativeWire>();
    |                    ^^^^^^^^^^ the trait `Copy` is not implemented for `NativeWire`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
-error[E0277]: the trait bound `WireSetup: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:24:20
+error[E0277]: the trait bound `WireSetup<'static>: Copy` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:30:20
    |
-24 |     require_copy::<WireSetup>();
-   |                    ^^^^^^^^^ the trait `Copy` is not implemented for `WireSetup`
+30 |     require_copy::<WireSetup<'static>>();
+   |                    ^^^^^^^^^^^^^^^^^^ the trait `Copy` is not implemented for `WireSetup<'static>`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
 error[E0277]: the trait bound `ArrivalFrame: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:25:20
+  --> tests/ui/custody_and_wire_traits.rs:31:20
    |
-25 |     require_copy::<ArrivalFrame>();
+31 |     require_copy::<ArrivalFrame>();
    |                    ^^^^^^^^^^^^ the trait `Copy` is not implemented for `ArrivalFrame`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
 error[E0277]: the trait bound `ScreenCheck: Copy` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:26:20
+  --> tests/ui/custody_and_wire_traits.rs:32:20
    |
-26 |     require_copy::<ScreenCheck>();
+32 |     require_copy::<ScreenCheck>();
    |                    ^^^^^^^^^^^ the trait `Copy` is not implemented for `ScreenCheck`
    |
 note: required by a bound in `require_copy`
-  --> tests/ui/custody_and_wire_traits.rs:8:20
+  --> tests/ui/custody_and_wire_traits.rs:9:20
    |
- 8 | fn require_copy<T: Copy>() {}
+ 9 | fn require_copy<T: Copy>() {}
    |                    ^^^^ required by this bound in `require_copy`
 
-error[E0277]: the trait bound `WireSetup: Default` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:28:23
+error[E0277]: the trait bound `WireSetup<'static>: Default` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:34:23
    |
-28 |     require_default::<WireSetup>();
-   |                       ^^^^^^^^^ the trait `Default` is not implemented for `WireSetup`
+34 |     require_default::<WireSetup<'static>>();
+   |                       ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `WireSetup<'static>`
    |
 note: required by a bound in `require_default`
-  --> tests/ui/custody_and_wire_traits.rs:9:23
+  --> tests/ui/custody_and_wire_traits.rs:10:23
    |
- 9 | fn require_default<T: Default>() {}
+10 | fn require_default<T: Default>() {}
    |                       ^^^^^^^ required by this bound in `require_default`
 
 error[E0277]: the trait bound `ScreenCheck: Default` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:29:23
+  --> tests/ui/custody_and_wire_traits.rs:35:23
    |
-29 |     require_default::<ScreenCheck>();
+35 |     require_default::<ScreenCheck>();
    |                       ^^^^^^^^^^^ the trait `Default` is not implemented for `ScreenCheck`
    |
 note: required by a bound in `require_default`
-  --> tests/ui/custody_and_wire_traits.rs:9:23
+  --> tests/ui/custody_and_wire_traits.rs:10:23
    |
- 9 | fn require_default<T: Default>() {}
+10 | fn require_default<T: Default>() {}
    |                       ^^^^^^^ required by this bound in `require_default`
 
 error[E0277]: the trait bound `CopyPlan: Default` is not satisfied
-  --> tests/ui/custody_and_wire_traits.rs:30:23
+  --> tests/ui/custody_and_wire_traits.rs:36:23
    |
-30 |     require_default::<CopyPlan>();
+36 |     require_default::<CopyPlan>();
    |                       ^^^^^^^^ the trait `Default` is not implemented for `CopyPlan`
    |
 note: required by a bound in `require_default`
-  --> tests/ui/custody_and_wire_traits.rs:9:23
+  --> tests/ui/custody_and_wire_traits.rs:10:23
    |
- 9 | fn require_default<T: Default>() {}
+10 | fn require_default<T: Default>() {}
    |                       ^^^^^^^ required by this bound in `require_default`
+
+error[E0277]: the trait bound `ProtectedLease<'static, 'static>: Default` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:37:23
+   |
+37 |     require_default::<ProtectedLease<'static, 'static>>();
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `ProtectedLease<'static, 'static>`
+   |
+note: required by a bound in `require_default`
+  --> tests/ui/custody_and_wire_traits.rs:10:23
+   |
+10 | fn require_default<T: Default>() {}
+   |                       ^^^^^^^ required by this bound in `require_default`
+
+error[E0277]: can't compare `AdmittedArrival<'static, 'static>` with `AdmittedArrival<'static, 'static>`
+  --> tests/ui/custody_and_wire_traits.rs:40:26
+   |
+40 |     require_partial_eq::<AdmittedArrival<'static, 'static>>();
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no implementation for `AdmittedArrival<'static, 'static> == AdmittedArrival<'static, 'static>`
+   |
+   = help: the trait `PartialEq` is not implemented for `AdmittedArrival<'static, 'static>`
+note: required by a bound in `require_partial_eq`
+  --> tests/ui/custody_and_wire_traits.rs:11:26
+   |
+11 | fn require_partial_eq<T: PartialEq>() {}
+   |                          ^^^^^^^^^ required by this bound in `require_partial_eq`
+
+error[E0277]: the trait bound `AdmittedArrival<'static, 'static>: Eq` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:41:18
+   |
+41 |     require_eq::<AdmittedArrival<'static, 'static>>();
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Eq` is not implemented for `AdmittedArrival<'static, 'static>`
+   |
+note: required by a bound in `require_eq`
+  --> tests/ui/custody_and_wire_traits.rs:12:18
+   |
+12 | fn require_eq<T: Eq>() {}
+   |                  ^^ required by this bound in `require_eq`
+
+error[E0277]: the trait bound `AdmittedArrival<'static, 'static>: Hash` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:42:20
+   |
+42 |     require_hash::<AdmittedArrival<'static, 'static>>();
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Hash` is not implemented for `AdmittedArrival<'static, 'static>`
+   |
+note: required by a bound in `require_hash`
+  --> tests/ui/custody_and_wire_traits.rs:13:20
+   |
+13 | fn require_hash<T: Hash>() {}
+   |                    ^^^^ required by this bound in `require_hash`
+
+error[E0277]: the trait bound `ProtectedLease<'static, 'static>: Hash` is not satisfied
+  --> tests/ui/custody_and_wire_traits.rs:43:20
+   |
+43 |     require_hash::<ProtectedLease<'static, 'static>>();
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Hash` is not implemented for `ProtectedLease<'static, 'static>`
+   |
+note: required by a bound in `require_hash`
+  --> tests/ui/custody_and_wire_traits.rs:13:20
+   |
+13 | fn require_hash<T: Hash>() {}
+   |                    ^^^^ required by this bound in `require_hash`

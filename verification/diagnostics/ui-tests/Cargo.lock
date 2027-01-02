@@ -91,9 +91,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.157"
+version = "1.0.158"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
 dependencies = [
  "itoa",
  "memchr",
@@ -113,9 +113,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.12"
+version = "3.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
+checksum = "6748d478e5cb88a3b8c8c10c8fc0923473780cb4dd5daab8a4218d868aa75347"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -172,9 +172,9 @@ dependencies = [
 
 [[package]]
 name = "toml_writer"
-version = "1.1.2+spec-1.1.0"
+version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "trybuild"
@@ -198,14 +198,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "up-core"
+version = "0.1.0"
+source = "git+https://github.com/PLeVasseur/up-rust?rev=bb83306bd2089fb8ff48e148bd70430c6261e800#bb83306bd2089fb8ff48e148bd70430c6261e800"
+
+[[package]]
+name = "up-wire-e2e"
+version = "0.1.0"
+source = "git+https://github.com/PLeVasseur/up-wire-e2e-rust?rev=18767ce457f27a75079734187085900c7ac59299#18767ce457f27a75079734187085900c7ac59299"
+dependencies = [
+ "up-core",
+]
+
+[[package]]
 name = "up-wire-native"
 version = "0.1.0"
+dependencies = [
+ "up-core",
+ "up-wire-e2e",
+]
 
 [[package]]
 name = "up-wire-native-diag-ui-tests"
 version = "0.1.0"
 dependencies = [
  "trybuild",
+ "up-core",
+ "up-wire-e2e",
  "up-wire-native",
 ]
 

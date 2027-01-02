@@ -4,6 +4,12 @@ error[E0599]: no method named `clone` found for struct `NativeLease` in the curr
 15 |     let _dup = lease.clone();
    |                      ^^^^^ method not found in `NativeLease`
 
+error[E0599]: no method named `clone` found for struct `ProtectedLease<'a, 'i>` in the current scope
+  --> tests/ui/lease_move_only_and_use_after_release.rs:29:22
+   |
+29 |     let _dup = lease.clone();
+   |                      ^^^^^ method not found in `ProtectedLease<'_, '_>`
+
 error[E0382]: use of moved value: `lease`
  --> tests/ui/lease_move_only_and_use_after_release.rs:6:19
   |
@@ -31,6 +37,38 @@ error[E0382]: borrow of moved value: `lease`
    |              ^^^^^ value borrowed here after move
    |
 note: `up_wire_native::NativeLease::release` takes ownership of the receiver `self`, which moves `lease`
+  --> $UP_WIRE_NATIVE/src/lease.rs
+   |
+   |     pub const fn release(self, timing: ReturnTiming) -> NativeLease {
+   |                          ^^^^
+
+error[E0382]: use of moved value: `lease`
+  --> tests/ui/lease_move_only_and_use_after_release.rs:20:19
+   |
+18 | fn release_protected_twice(lease: ProtectedLease<'_, '_>) {
+   |                            ----- move occurs because `lease` has type `ProtectedLease<'_, '_>`, which does not implement the `Copy` trait
+19 |     let _first = lease.release(ReturnTiming::Later);
+   |                        ---------------------------- `lease` moved due to this method call
+20 |     let _second = lease.release(ReturnTiming::Immediate);
+   |                   ^^^^^ value used here after move
+   |
+note: `up_wire_native::ProtectedLease::<'a, 'i>::release` takes ownership of the receiver `self`, which moves `lease`
+  --> $UP_WIRE_NATIVE/src/lease.rs
+   |
+   |     pub const fn release(self, timing: ReturnTiming) -> NativeLease {
+   |                          ^^^^
+
+error[E0382]: borrow of moved value: `lease`
+  --> tests/ui/lease_move_only_and_use_after_release.rs:25:14
+   |
+23 | fn inspect_protected_after_release(lease: ProtectedLease<'_, '_>) {
+   |                                    ----- move occurs because `lease` has type `ProtectedLease<'_, '_>`, which does not implement the `Copy` trait
+24 |     let _released = lease.release(ReturnTiming::Immediate);
+   |                           -------------------------------- `lease` moved due to this method call
+25 |     let _ = (lease.owner(), lease.span(0));
+   |              ^^^^^ value borrowed here after move
+   |
+note: `up_wire_native::ProtectedLease::<'a, 'i>::release` takes ownership of the receiver `self`, which moves `lease`
   --> $UP_WIRE_NATIVE/src/lease.rs
    |
    |     pub const fn release(self, timing: ReturnTiming) -> NativeLease {

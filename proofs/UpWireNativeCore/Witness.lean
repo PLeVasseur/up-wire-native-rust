@@ -5,12 +5,14 @@ import UpWireNativeCore.Headline
 /-!
 # Non-Vacuity Witnesses — `UpWireNativeCore.Witness`
 
-Applies every headline refinement theorem in `UpWireNativeCore.Headline` (including all fixed
-P0/P1 safety-boundary theorems, derived `PartialEq::eq`, protected setup, protected borrowing,
-and `UPProtocol.Spec.Profile.Wires.Native` bridges) and all `43/43` derived `Clone` proofs in
-`UpWireNativeCore.Clone` to concrete extracted Rust values and live `up-spec-lean4` `v0.12.1`
-spec fixtures, proving every relational premise (`LayoutOf`, `WireOf`, `FrameOf`, `WriterOf`,
-`SetupOf`, `RangeSafe`, `LeaseOf`, `TxRel`) so no obligation is vacuous.
+Applies every headline refinement theorem in `UpWireNativeCore.Headline` (including all
+safety-boundary theorems, derived `PartialEq::eq`, private `ArrivalFrame` construction from
+`up_core::LeaseEvidence`, pre-shifted protected setup, protected borrowing, Profile 1
+multi-span verification, padding invariance, and `UPProtocol.Spec.Profile.Wires.Native` bridges)
+and all `44/44` derived `Clone` proofs in `UpWireNativeCore.Clone` to concrete extracted Rust
+values and live `up-spec-lean4` `v0.12.1` spec fixtures, proving every relational premise
+(`LayoutOf`, `WireOf`, `WireProtectedOf`, `FrameOf`, `WriterOf`, `SetupOf`, `RangeSafe`,
+`LeaseOf`, `TxRel`) so no obligation is vacuous.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -57,19 +59,30 @@ def peer0 : view.PeerCompatibility :=
 def ev0 : view.WriterEvidence := { fingerprint := 7#u64, generation := 0#u64, selector := none }
 def ceil0 : layout.ExtentCeiling := layout.ExtentCeiling.impl.V1
 def writerReq0 : layout.WriterRequirement := { fingerprint := 7#u64, generation := 0#u64, selector := none }
+def emptyCoveredSpans : Array up_wire_e2e.profile1.CoveredSpan 32#usize :=
+  Array.repeat 32#usize { offset := 0#usize, len := 0#usize }
+def emptyDeclaredSenders : Array up_wire_e2e.data_id.DataId 16#usize :=
+  Array.repeat 16#usize { raw := 0#u32 }
+def emptyDataIds : Slice up_wire_e2e.data_id.DataId :=
+  Slice.from ([] : List up_wire_e2e.data_id.DataId) (by scalar_tac)
 def wire0 : layout.NativeWire :=
   { agreed_layout := layout0, route_profile := .Plain, extent_ceiling := ceil0, encoding_raw := 61441#u16,
-    access_path := path0, service := none, writer := writerReq0 }
+    access_path := path0, service := none, writer := writerReq0,
+    covered_spans := emptyCoveredSpans, covered_span_count := 0#usize,
+    declared_senders := emptyDeclaredSenders, declared_sender_count := 0#usize }
 def rf0 : view.ArrivalFrame :=
   { base := 256#u64, capacity := 64#u64, initialized := 8#u64, generation := 0#u64, payload_len := 8#u64,
     presence := .Present, exclusion := .Exclusive, encoding_id := 61441#u16, writer := some ev0 }
+def leaseEv0 : up_core.frame.LeaseEvidence :=
+  { payload_base := 256#usize, payload_align := 8#u32, extent := 64#u32, initialized_len := 8#u32,
+    generation := 0#u64, access_class := .Held }
 def layoutEv0 : layout.LayoutEvidence :=
-  { value := layout0, agreement := .Matching, declaration := .Flattened, release := .Missing }
+  { value := layout0, agreement := .Matching, declaration := .Flattened, spans := none }
 def encodingEv0 : layout.EncodingEvidence := { encoding_id := 61441#u16, registry := .Unselected }
 def accessEv0 : layout.AccessEvidence := { path := path0, copy_service := none }
 def setup0 : layout.WireSetup :=
   { route := .Plain, ceiling := ceil0, value_layout := layoutEv0, encoding := encodingEv0,
-    access := accessEv0, writer := writerReq0 }
+    access := accessEv0, writer := writerReq0, declared_senders := emptyDataIds }
 def key0 : lease.StorageKey := { source_base := 256#u64, storage_generation := 0#u64, backing_address := 64#u64 }
 def nlease0 : lease.NativeLease :=
   { lease_key := key0, holder := .Held, agreed_layout := layout0, header_bytes := 0#u32 }
@@ -84,14 +97,15 @@ def plan0 : copy_plan.CopyPlan := { staged := none, witnessed_len := none }
 def report0 : Report := { outcome := .error .storage }
 def extent0 : layout.LayoutExtent := { offset_bytes := 0#u64, outer_bytes := 8#u64 }
 
-def pending0 : arrival.PendingArrival := { wire := wire0, frame := rf0, extent := .Value, screened := true }
+def pending0 : arrival.PendingArrival :=
+  { wire := wire0, frame := rf0, extent := .Value, screened := true, expected_sender := none, reply := none }
 def arrival0 : arrival.AdmittedArrival :=
-  { image := payload8, branch := .Value, lease_key := key0, agreed_layout := layout0,
-    route_profile := .Plain, screened := true }
+  { wire := wire0, image := payload8, branch := .Value, lease_key := key0, screened := true,
+    expected_sender := none, reply := none }
 def screenCheck0 : arrival.ScreenCheck :=
-  { call_tie := .Matched, sender := .Declared, wait := .Idle, call_deadline := 0#u64,
-    response_created := none, response_ttl := none }
-def screened0 : arrival.ScreenedArrival := { wire := wire0, frame := rf0 }
+  { wait := .Idle, sender := none, response := none }
+def screened0 : arrival.ScreenedArrival :=
+  { wire := wire0, frame := rf0, expected_sender := none, reply := none }
 
 /-! ## Premises -/
 
@@ -108,12 +122,12 @@ theorem innerAddr0 : judgedAddress agr0 frm0 + offset agr0 (header .plain) ≤ U
   simp [judgedAddress, agr0, offset, header, ident0, u64_max_eq]
 theorem setupOf0 : SetupOf .v1 setup0 .plain agr0 := by
   refine ⟨ceiling_v1.symm, rfl, layoutOf0, ⟨fun _ => rfl, fun _ => rfl⟩, rfl, ⟨rfl, rfl⟩, rfl, rfl,
-    ?_, by decide, rfl, rfl, rfl⟩
+    ?_, by decide, rfl, fun h => absurd rfl h, rfl, rfl⟩
   simp [setup0, accessEv0, path0, prep0, u64_max_eq]
 theorem arrivalOf0 : ArrivalOf arrival0 .plain agr0 frm0 := ⟨rfl, layoutOf0, rfl, rfl⟩
 theorem preflight0_ok : Native.preflight .plain agr0 frm0 = .ok .value := by decide
 theorem screenedSpec0 : ScreenedSpec .plain agr0 frm0 .idle none none := ⟨.inl rfl, rfl⟩
-theorem screenCheckOf0 : ScreenCheckOf screenCheck0 .plain frm0 .idle none none := ⟨rfl, trivial⟩
+theorem screenCheckOf0 : ScreenCheckOf wire0 screenCheck0 .plain frm0 .idle none none := ⟨rfl, trivial⟩
 
 /-- The wire that the crate builds from `setup0`, chosen from its proved setup result. -/
 theorem setup0_ok : ∃ w, layout.NativeWire.impl.setup setup0 = ok (.Ok w) := by
@@ -161,6 +175,47 @@ theorem access_path_is_eligible_w :
 theorem access_path_judged_address_w :
     type_of% (access_path_judged_address_refines path0 rf0 agr0 frm0 rfl frameOf0) :=
   access_path_judged_address_refines path0 rf0 agr0 frm0 rfl frameOf0
+theorem access_path_judged_storage_w :
+    type_of% (access_path_judged_storage_refines path0 rf0 agr0 frm0 rfl frameOf0) :=
+  access_path_judged_storage_refines path0 rf0 agr0 frm0 rfl frameOf0
+theorem image_matches_judged_storage_w :
+    type_of% (image_matches_judged_storage_refines 64#u64 64#u64 payload8) :=
+  image_matches_judged_storage_refines 64#u64 64#u64 payload8
+theorem arrival_frame_from_lease_evidence_w :
+    type_of% (arrival_frame_from_lease_evidence_refines leaseEv0 8#u64 .Present 61441#u16 (some ev0)) :=
+  arrival_frame_from_lease_evidence_refines leaseEv0 8#u64 .Present 61441#u16 (some ev0)
+theorem arrival_frame_base_w : type_of% (arrival_frame_base_refines rf0 frm0 frameOf0) :=
+  arrival_frame_base_refines rf0 frm0 frameOf0
+theorem arrival_frame_capacity_w : type_of% (arrival_frame_capacity_refines rf0 frm0 frameOf0) :=
+  arrival_frame_capacity_refines rf0 frm0 frameOf0
+theorem arrival_frame_initialized_w : type_of% (arrival_frame_initialized_refines rf0 frm0 frameOf0) :=
+  arrival_frame_initialized_refines rf0 frm0 frameOf0
+theorem arrival_frame_generation_w : type_of% (arrival_frame_generation_refines rf0 frm0 frameOf0) :=
+  arrival_frame_generation_refines rf0 frm0 frameOf0
+theorem arrival_frame_payload_len_w : type_of% (arrival_frame_payload_len_refines rf0 frm0 frameOf0) :=
+  arrival_frame_payload_len_refines rf0 frm0 frameOf0
+theorem arrival_frame_presence_w : type_of% (arrival_frame_presence_refines rf0 frm0 frameOf0) :=
+  arrival_frame_presence_refines rf0 frm0 frameOf0
+theorem arrival_frame_exclusion_w : type_of% (arrival_frame_exclusion_refines rf0 frm0 frameOf0) :=
+  arrival_frame_exclusion_refines rf0 frm0 frameOf0
+theorem arrival_frame_encoding_id_w : type_of% (arrival_frame_encoding_id_refines rf0 frm0 frameOf0) :=
+  arrival_frame_encoding_id_refines rf0 frm0 frameOf0
+theorem arrival_frame_writer_w : type_of% (arrival_frame_writer_refines rf0) :=
+  arrival_frame_writer_refines rf0
+theorem native_wire_covered_spans_w : type_of% (native_wire_covered_spans_refines wire0) :=
+  native_wire_covered_spans_refines wire0
+theorem native_wire_declared_senders_w : type_of% (native_wire_declared_senders_refines wire0) :=
+  native_wire_declared_senders_refines wire0
+theorem native_wire_is_declared_sender_w :
+    type_of% (native_wire_is_declared_sender_refines wire0 { raw := 1#u32 }) :=
+  native_wire_is_declared_sender_refines wire0 { raw := 1#u32 }
+theorem screen_check_plain_w : type_of% (screen_check_plain_refines .Idle) :=
+  screen_check_plain_refines .Idle
+theorem screen_check_ingress_w : type_of% (screen_check_ingress_refines .Idle { raw := 1#u32 }) :=
+  screen_check_ingress_refines .Idle { raw := 1#u32 }
+theorem native_lease_issue_protected_plain_w :
+    lease.NativeLease.impl.issue_protected arrival0 = ok (.Err .PlainProfile) :=
+  native_lease_issue_protected_plain arrival0 rfl
 theorem access_path_permits_w :
     type_of% (access_path_permits_refines path0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0) :=
   access_path_permits_refines path0 layout0 rf0 none agr0 frm0 layoutOf0 rfl frameOf0
@@ -372,8 +427,12 @@ theorem native_wire_ceiling_w :
       (Classical.choose_spec setup0_ok)) :=
   native_wire_ceiling_refines (Classical.choose setup0_ok) .v1 setup0 .plain agr0 setupOf0
     (Classical.choose_spec setup0_ok)
-theorem admitted_arrival_image_w : type_of% (admitted_arrival_image_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
-  admitted_arrival_image_refines arrival0 .plain agr0 frm0 arrivalOf0
+theorem admitted_arrival_plain_image_w :
+    arrival.AdmittedArrival.impl.plain_image arrival0 = ok (some payload8) :=
+  admitted_arrival_plain_image_refines arrival0
+theorem admitted_arrival_image_len_w :
+    type_of% (admitted_arrival_image_len_refines arrival0 .plain agr0 frm0 arrivalOf0) :=
+  admitted_arrival_image_len_refines arrival0 .plain agr0 frm0 arrivalOf0
 theorem admitted_arrival_branch_w :
     type_of% (admitted_arrival_branch_refines arrival0 payload8 .plain agr0 frm0 .value ⟨rfl, rfl, arrivalOf0⟩) :=
   admitted_arrival_branch_refines arrival0 payload8 .plain agr0 frm0 .value ⟨rfl, rfl, arrivalOf0⟩
@@ -488,7 +547,7 @@ def setupBad0xffff : layout.WireSetup :=
 
 theorem setupOfBad0xffff : SetupOf .v1 setupBad0xffff (.ingress topicTable0) agrBad0xffff := by
   refine ⟨ceiling_v1.symm, ⟨topicTable0, rfl, by decide⟩, layoutOf0, ⟨fun _ => rfl, fun _ => rfl⟩,
-    rfl, registryOf_singleton 65535#u16, rfl, rfl, ?_, by decide, rfl, rfl, rfl⟩
+    rfl, registryOf_singleton 65535#u16, rfl, rfl, ?_, by decide, rfl, fun _ => by simp [setupBad0xffff, setup0, emptyDataIds], rfl, rfl⟩
   simp [setupBad0xffff, setup0, accessEv0, path0, prep0, u64_max_eq]
 
 theorem native_wire_setup_bad0xffff_refines_w :
@@ -525,43 +584,6 @@ def agrTopicValid : Agreement :=
     encoding := 61440,
     deployment := ⟨some 61440, []⟩,
     release := some ⟨ident0, 61440, [⟨0, 8⟩], "e2e-native-v1"⟩ }
-
-def setupTopicValid : layout.WireSetup :=
-  { setup0 with
-    route := .Topic,
-    value_layout := { layoutEv0 with release := .Complete },
-    encoding := { encoding_id := 61440#u16, registry := .Registered 61440#u16 } }
-
-def wireTopicValid : layout.NativeWire :=
-  { wire0 with route_profile := .Topic, encoding_raw := 61440#u16 }
-
-theorem setupTopicValid_ok : layout.NativeWire.impl.setup setupTopicValid = ok (.Ok wireTopicValid) := by
-  obtain ⟨e, he, ho⟩ := outer_extent .Topic layout0
-  have hid := identifier_refused_eq 32#u32 61440#u16 (.Registered 61440#u16) agrTopicValid.deployment
-    (registryOf_singleton 61440#u16)
-  have hid' : layout.identifier_refused 32#u32 61440#u16 (.Registered 61440#u16) = ok false := by
-    rw [hid]; congr 1
-  have hel := access_is_eligible_refines path0 layout0 32#u32 none agrTopicValid layoutOf0 rfl rfl
-  have hv : eligiblePath agrTopicValid (32#u32).val = true := by decide
-  have hrng : prep0.destination.val + prep0.capacity.val ≤ U64.max := by simp [prep0, u64_max_eq]
-  have hel' : view.AccessPath.impl.is_eligible path0 layout0 32#u32 none = ok true := by
-    rw [hel]; simp only [path0, hv, Bool.true_and]; rw [decide_eq_true hrng]
-  have he' : layout.NativeLayout.impl.extent layout0 32#u32 = ok e := he
-  have hce : layout.LayoutExtent.impl.exceeds_ceiling e ceil0 = ok false := by
-    rw [exceeds_ceiling_eq, ho, ceil0, ceiling_v1]; congr 1
-  have hpow : layout.is_power_of_two_u32 layout0.alignment_bytes = ok true := by
-    rw [is_power_of_two_u32_eq]; congr 1
-  simp only [layout.NativeWire.impl.setup, setupTopicValid, setup0, layoutEv0, encodingEv0, accessEv0,
-    header_len_eq, hdrU, he', lift, is_supported_header_eq, supportedHeader,
-    layout.NativeLayout.impl.alignment, hid', hel', hce, hpow, bind_ok, wireTopicValid, wire0]
-  simp [layout0]
-
-/-- Non-vacuity witness for unconditional `native_wire_setup_protected_private_range`. -/
-theorem native_wire_setup_protected_private_range_w :
-    type_of% (native_wire_setup_protected_private_range setupTopicValid wireTopicValid (by decide)
-      setupTopicValid_ok) :=
-  native_wire_setup_protected_private_range setupTopicValid wireTopicValid (by decide)
-    setupTopicValid_ok
 
 /-- Valid protected Topic plan with a declared empty-authority sender so `Identity.required = true`
 and `Identity.member = true`. -/
@@ -601,6 +623,41 @@ private theorem topicDataID_lt : topicDataID < 256 ^ 4 := by
   have h1 := readBE_lt ((sha256 topicTupleBytes).take 4)
   have h2 : ((sha256 topicTupleBytes).take 4).length ≤ 4 := List.length_take_le _ _
   exact lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by norm_num) h2)
+
+def topicDataIdRust : up_wire_e2e.data_id.DataId :=
+  { raw := UScalar.ofNatCore topicDataID (by
+      have := topicDataID_lt
+      change topicDataID < 2 ^ 32; omega) }
+
+private theorem topicDataIdRust_val : topicDataIdRust.raw.val = topicDataID := by
+  simp [topicDataIdRust, UScalar.ofNatCore_val_eq]
+
+def topicDeclaredSlice : Slice up_wire_e2e.data_id.DataId :=
+  Slice.from [topicDataIdRust] (by scalar_tac)
+
+def setupTopicValid : layout.WireSetup :=
+  { setup0 with
+    route := .Topic,
+    value_layout := { layoutEv0 with spans := some spans0 },
+    encoding := { encoding_id := 61440#u16, registry := .Registered 61440#u16 },
+    declared_senders := topicDeclaredSlice }
+
+private theorem spansOfTopicValid : SpansOf .v1 (some spans0) agrTopicValid := by
+  refine spansOf_of_complete .v1 spans0 agrTopicValid ⟨ident0, 61440, [⟨0, 8⟩], "e2e-native-v1"⟩
+    (by simp [spans0]) rfl (by simp [spans0, absSpan]) ?_ (Or.inr (by simp [spans0]))
+  intro fs hfl
+  have hfl_eq : flatten [] 0 agrTopicValid.expected.size agrTopicValid.expected.layout =
+      some [⟨[], .u8, ⟨0, 8⟩⟩] := by decide
+  rw [hfl_eq] at hfl; cases hfl
+  simp (disch := decide) only [completeFor, readable, positions, List.mergeSort_eq_self,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil, agrTopicValid, agr0, ident0]
+  decide
+
+theorem setupOfTopicValid : SetupOf .v1 setupTopicValid topicModeValid agrTopicValid := by
+  refine ⟨ceiling_v1.symm, ⟨topicTableValid, rfl, by decide⟩, layoutOf0,
+    ⟨fun _ => rfl, fun _ => rfl⟩, rfl, registryOf_singleton 61440#u16, rfl, rfl,
+    ?_, by decide, spansOfTopicValid, fun _ => by simp [setupTopicValid, topicDeclaredSlice], rfl, rfl⟩
+  simp [setupTopicValid, setup0, accessEv0, path0, prep0, u64_max_eq]
 
 private theorem deriveID_topicValid : deriveID topicKeyValid topicSenderValid = some topicDataID := by
   simp [deriveID, tuple_topicValid, topicDataID]
@@ -788,8 +845,52 @@ theorem wireCheck_topicValid :
   rw [href]
   rfl
 
+theorem setupTopicValid_ok :
+    ∃ w, layout.NativeWire.impl.setup setupTopicValid = ok (.Ok w) ∧
+      WireOf w topicModeValid agrTopicValid ∧ w.writer = setupTopicValid.writer ∧
+      (∃ rel, agrTopicValid.release = some rel ∧
+        SpansShifted (coveredSpansOf w) (offset agrTopicValid (header topicModeValid) - header topicModeValid) rel.spans) ∧
+      declaredSendersOf w = [topicDataIdRust] := by
+  obtain ⟨r, hr, h, _⟩ := native_wire_setup_refines .v1 setupTopicValid topicModeValid agrTopicValid setupOfTopicValid
+  cases r with
+  | Ok w =>
+    obtain ⟨_, hw, hwr, _, hprot⟩ := h
+    obtain ⟨hsp, hds⟩ := hprot (by decide)
+    exact ⟨w, hr, hw, hwr, hsp, by simpa [setupTopicValid, topicDeclaredSlice] using hds⟩
+  | Err e =>
+    obtain ⟨issue, hsome, _⟩ := h
+    exact absurd (setup_agrTopicValid.symm.trans hsome) (by intro hc; cases hc)
+
+noncomputable def wireTopicValid : layout.NativeWire := Classical.choose setupTopicValid_ok
+
+theorem wireTopicValid_setup :
+    layout.NativeWire.impl.setup setupTopicValid = ok (.Ok wireTopicValid) :=
+  (Classical.choose_spec setupTopicValid_ok).1
+
+/-- Non-vacuity witness for unconditional `native_wire_setup_protected_private_range`. -/
+theorem native_wire_setup_protected_private_range_w :
+    type_of% (native_wire_setup_protected_private_range setupTopicValid wireTopicValid (by decide)
+      wireTopicValid_setup) :=
+  native_wire_setup_protected_private_range setupTopicValid wireTopicValid (by decide)
+    wireTopicValid_setup
+
 theorem wireOfTopicValid : WireOf wireTopicValid topicModeValid agrTopicValid :=
-  ⟨⟨topicTableValid, rfl, by decide⟩, layoutOf0, rfl, rfl, rfl, rfl, rfl⟩
+  (Classical.choose_spec setupTopicValid_ok).2.1
+
+theorem wireTopicValid_writer : wireTopicValid.writer = writerReq0 :=
+  (Classical.choose_spec setupTopicValid_ok).2.2.1
+
+theorem wireTopicValid_senders : declaredSendersOf wireTopicValid = [topicDataIdRust] :=
+  (Classical.choose_spec setupTopicValid_ok).2.2.2.2
+
+theorem wireProtectedOfTopicValid : WireProtectedOf wireTopicValid topicModeValid agrTopicValid := by
+  obtain ⟨rel, hrel, hsh⟩ := (Classical.choose_spec setupTopicValid_ok).2.2.2.1
+  refine ⟨wireOfTopicValid, by decide, rel, hrel, ?_, hsh⟩
+  cases hrel; decide
+
+theorem writerOfTopicValid :
+    WriterOf wireTopicValid.writer.fingerprint agrTopicValid rfTopicValid.writer frmTopicValid.writer := by
+  rw [wireTopicValid_writer]; exact writerOf0
 
 theorem frameOfTopicValid : FrameOf rfTopicValid frmTopicValid :=
   ⟨rfl, rfl, rfl, rfl, topicBytes_len, rfl, rfl, rfl⟩
@@ -797,16 +898,34 @@ theorem frameOfTopicValid : FrameOf rfTopicValid frmTopicValid :=
 theorem rangeSafeTopicValid : RangeSafe agrTopicValid frmTopicValid := by
   refine ⟨?_, ?_⟩ <;> simp [agrTopicValid, agr0, frmTopicValid, u64_max_eq]
 
+def screenCheckTopicValid : arrival.ScreenCheck :=
+  { wait := .Idle, sender := some topicDataIdRust, response := none }
+
 theorem screenCheckOfTopicValid :
-    ScreenCheckOf screenCheck0 topicModeValid frmTopicValid .idle none none :=
-  ⟨rfl, by simp only [topicModeValid, topicTableValid, topicPlanValid, topicRelValid,
-    topicSenderValid, frmTopicValid, screenCheck0, declaredB, member, required]; decide⟩
+    ScreenCheckOf wireTopicValid screenCheckTopicValid topicModeValid frmTopicValid .idle none none := by
+  refine ⟨rfl, ?_⟩
+  simp only [topicModeValid, topicTableValid, topicPlanValid, topicRelValid, topicSenderValid,
+    frmTopicValid, screenCheckTopicValid, senderInWire, wireTopicValid_senders, List.map_cons,
+    List.map_nil, List.mem_singleton, decide_true]
+  decide
+
+private theorem wireTopicValid_profile : wireTopicValid.route_profile = .Topic := by
+  have hp := wireOfTopicValid.1
+  cases h : wireTopicValid.route_profile <;> simp [h, ProfileOf, topicModeValid, topicTableValid, topicPlanValid, topicKeyValid] at hp ⊢
+
+private theorem wireTopicValid_enc : wireTopicValid.encoding_raw = 61440#u16 :=
+  (native_wire_setup_protected_private_range setupTopicValid wireTopicValid (by decide) wireTopicValid_setup).2.2.2.1
 
 private theorem screen_topicValid_ok :
-    layout.NativeWire.impl.screen wireTopicValid rfTopicValid screenCheck0 =
-      ok (.Ok ⟨wireTopicValid, rfTopicValid⟩) := by
-  simp [layout.NativeWire.impl.screen, wireTopicValid, wire0, rfTopicValid, rf0, screenCheck0,
-    profile.NativeProfile.impl.event_ok, lease.WaitPolicy.impl.advance, lease.WaitPolicy.impl.is_live]
+    layout.NativeWire.impl.screen wireTopicValid rfTopicValid screenCheckTopicValid =
+      ok (.Ok ⟨wireTopicValid, rfTopicValid, some topicDataIdRust, none⟩) := by
+  unfold layout.NativeWire.impl.screen
+  rw [wireTopicValid_profile]
+  simp only [screenCheckTopicValid, wire_is_declared_sender_eq, wireTopicValid_senders,
+    List.map_cons, List.map_nil, List.mem_singleton, decide_true, ↓reduceIte, bind_ok,
+    profile.NativeProfile.impl.event_ok, lease.WaitPolicy.impl.advance, lease.WaitPolicy.impl.is_live,
+    rfTopicValid, rf0, uncurry_apply_pair, wireTopicValid_enc]
+  simp
 
 private theorem preflight_topicValid :
     Native.preflight topicModeValid agrTopicValid frmTopicValid = .ok .value := by
@@ -855,34 +974,56 @@ theorem native_profile_write_branch_truncated_w :
     simp [topicModeValid, topicTableValid, topicPlanValid, topicKeyValid, header, payload8, oct] at hge
 
 /-- Non-vacuity witness for `native_lease_issue_protected` on a screened protected `Topic` arrival. -/
-def arrivalTopicScreened : arrival.AdmittedArrival :=
-  { arrival0 with image := topicSliceValid, route_profile := .Topic, screened := true }
+noncomputable def arrivalTopicScreened : arrival.AdmittedArrival :=
+  { arrival0 with wire := wireTopicValid, image := topicSliceValid, screened := true,
+                  expected_sender := some topicDataIdRust }
 
 theorem native_lease_issue_protected_w :
-    lease.NativeLease.impl.issue_plain arrivalTopicScreened = ok (.Err .ProtectedProfile) :=
-  native_lease_issue_protected arrivalTopicScreened (fun h => by cases h)
+    lease.NativeLease.impl.issue_plain arrivalTopicScreened = ok (.Err .ProtectedProfile) := by
+  have hp : arrivalTopicScreened.wire.route_profile ≠ .Plain := by
+    simp [arrivalTopicScreened, wireTopicValid_profile]
+  exact native_lease_issue_protected arrivalTopicScreened hp
 
-/-- Even a genuine Topic value which the full spec loans is outside Profile 1 plain issuance.
-The screened Rust admission holds the exact payload and refuses the protected profile. -/
-theorem native_borrow_protected_topic_refused_w :
-    ∃ (sa : arrival.ScreenedArrival) (adm : arrival.AdmittedArrival)
+/-- Non-vacuity witness for the no-value-view-before-CRC rule (`plain_image` returns `none` on
+protected Topic arrivals). -/
+theorem admitted_arrival_plain_image_protected_none_w :
+    arrival.AdmittedArrival.impl.plain_image arrivalTopicScreened = ok none := by
+  rw [admitted_arrival_plain_image_refines]
+  simp [arrivalTopicScreened, wireTopicValid_profile]
+
+/-- End-to-end protected Topic borrowing witness: `screen` -> `preflight` -> `plain_image = none` ->
+`issue_protected = Ok pl`, refining live `Native.borrow` and yielding a live `ProtectedLease`. -/
+theorem protected_borrow_topic_ok_w :
+    ∃ (sa : arrival.ScreenedArrival) (adm : arrival.AdmittedArrival) (pl : lease.ProtectedLease)
       (v : View topicModeValid agrTopicValid frmTopicValid) (l : Lease),
-      layout.NativeWire.impl.screen wireTopicValid rfTopicValid screenCheck0 = ok (.Ok sa) ∧
+      layout.NativeWire.impl.screen wireTopicValid rfTopicValid screenCheckTopicValid = ok (.Ok sa) ∧
       arrival.ScreenedArrival.impl.preflight sa topicSliceValid = ok (.Ok adm) ∧
       adm.image = topicSliceValid ∧ adm.screened = true ∧
+      arrival.AdmittedArrival.impl.plain_image adm = ok none ∧
       lease.NativeLease.impl.issue_plain adm = ok (.Err .ProtectedProfile) ∧
+      lease.NativeLease.impl.issue_protected adm = ok (.Ok pl) ∧
+      pl.verified.frame_octets = topicSliceValid ∧
+      pl.lease.holder = .Held ∧
       (Native.borrow topicModeValid agrTopicValid frmTopicValid .idle).loan = some (v, l) ∧
-      l.owner = .held := by
+      LeaseOf pl.lease l ∧ l.owner = .held := by
   obtain ⟨_, hout, hadm⟩ := assessWithAge_of_screened screenedSpec_topicValid preflight_topicValid
   rw [wireCheck_topicValid] at hout
   have hlo := borrow_loan_of_ok hout hadm
   simp only [Shape.value, ↓reduceIte] at hlo
   obtain ⟨v, l, hloan, _, howner, _⟩ := hlo
+  have hnum : ∀ d, screenCheckTopicValid.sender = some d →
+      d.raw.val ∈ (declaredSendersOf wireTopicValid).map (·.raw.val) →
+      WireNumbersOf wireTopicValid d topicTableValid.plan frmTopicValid.packet.sender := by
+    intro d hd _
+    simp only [screenCheckTopicValid, Option.some.injEq] at hd
+    subst hd
+    exact ⟨⟨topicDataID, [topicDataID]⟩, bindSource_topicValid, topicDataIdRust_val.symm,
+      by simp [wireTopicValid_senders, topicDataIdRust_val]⟩
   obtain ⟨r_scr, hr_scr, hscr⟩ :=
-    native_borrow_pipeline_refines wireTopicValid rfTopicValid screenCheck0 topicSliceValid
+    protected_borrow_pipeline_refines wireTopicValid rfTopicValid screenCheckTopicValid topicSliceValid
       topicModeValid agrTopicValid frmTopicValid .idle none none
-      wireOfTopicValid setup_agrTopicValid frameOfTopicValid writerOf0 rangeSafeTopicValid
-      oct_topicSliceValid.symm screenCheckOfTopicValid
+      wireProtectedOfTopicValid setup_agrTopicValid frameOfTopicValid writerOfTopicValid
+      rangeSafeTopicValid oct_topicSliceValid.symm screenCheckOfTopicValid hnum
   rw [screen_topicValid_ok] at hr_scr
   simp only [ok.injEq] at hr_scr
   subst hr_scr
@@ -892,12 +1033,82 @@ theorem native_borrow_protected_topic_refused_w :
     obtain ⟨why, _, herr, _⟩ := hpre
     exact absurd (hout.symm.trans herr) (by intro h; cases h)
   | Ok adm =>
-    obtain ⟨hbytes, hscreened, hrefused⟩ := hpre
-    exact ⟨_, adm, v, l, screen_topicValid_ok, hr_pre, hbytes, hscreened, hrefused, hloan, howner⟩
+    obtain ⟨hbytes, hscreened, hplain_none, r_prot, hr_prot, hprot⟩ := hpre
+    have hplain_ref : lease.NativeLease.impl.issue_plain adm = ok (.Err .ProtectedProfile) := by
+      have hp : adm.wire.route_profile ≠ .Plain := by
+        intro hp0
+        rw [admitted_arrival_plain_image_refines, hp0] at hplain_none
+        simp at hplain_none
+      simpa [hscreened] using native_lease_issue_protected adm hp
+    cases r_prot with
+    | Err e =>
+      obtain ⟨fault, _, hwc, _⟩ := hprot
+      change (Native.wireCheck topicModeValid agrTopicValid frmTopicValid.packet).outcome = _ at hwc
+      rw [wireCheck_topicValid] at hwc; cases hwc
+    | Ok pl =>
+      obtain ⟨hfo, hheld, _, hloan_fn⟩ := hprot
+      have helig : Replay.eligible (topicTableValid.policy topicDataID) = true := by decide
+      have hon : Replay.onRoute topicTableValid.plan.key (topicTableValid.policy topicDataID).route = true := by
+        decide
+      have htr : (Replay.transact topicTableValid topicDataID (stamp (oct topicSliceValid))).stage =
+          .committed (Replay.dispatch (topicTableValid.policy topicDataID) .init (stamp (oct topicSliceValid))) := by
+        simp [Replay.transact, Replay.acquire, Replay.commit, Replay.put, topicTableValid]
+      have href : (Replay.dispatch (topicTableValid.policy topicDataID) .init (stamp (oct topicSliceValid))).refusal = none := by
+        simp [Replay.dispatch]
+      obtain ⟨v', l', hloan', hlof', _, _⟩ :=
+        hloan_fn ⟨topicDataID, [topicDataID]⟩ _ bindSource_topicValid helig hon htr href
+      have hl_eq : l' = l := by
+        change (Native.borrow topicModeValid agrTopicValid frmTopicValid .idle).loan = _ at hloan'
+        rw [hloan] at hloan'; cases hloan'; rfl
+      subst l'
+      exact ⟨_, adm, pl, v, l, screen_topicValid_ok, hr_pre, hbytes, hscreened, hplain_none,
+        hplain_ref, hr_prot, hfo, hheld, hloan, hlof', howner⟩
+
+/-- Witnesses for all 10 `ProtectedLease` methods applied to the live protected Topic lease, plus
+`verify_spans_padding_invariant` and `native_lease_issue_protected_unscreened`. -/
+noncomputable def plTopicValid : lease.ProtectedLease :=
+  Classical.choose (Classical.choose_spec (Classical.choose_spec protected_borrow_topic_ok_w))
+
+theorem protected_lease_all_methods_w :
+    ∃ (l : Lease), LeaseOf plTopicValid.lease l ∧
+      (∃ k, lease.ProtectedLease.impl.key plTopicValid = ok k ∧ absKey k = l.identity) ∧
+      (∃ o, lease.ProtectedLease.impl.owner plTopicValid = ok o ∧ absOwner o = l.owner) ∧
+      (∃ x, lease.ProtectedLease.impl.layout plTopicValid = ok x ∧ x.size_bytes.val = l.layout.size ∧
+        x.alignment_bytes.val = l.layout.alignment) ∧
+      (∃ h, lease.ProtectedLease.impl.header_len plTopicValid = ok h ∧ h.val = l.headerLen) ∧
+      lease.ProtectedLease.impl.verified plTopicValid = ok plTopicValid.verified ∧
+      (∃ d, lease.ProtectedLease.impl.data_id plTopicValid = ok d) ∧
+      (∃ s, lease.ProtectedLease.impl.stamp plTopicValid = ok s) ∧
+      (∃ n, lease.ProtectedLease.impl.span_count plTopicValid = ok n) ∧
+      (∃ r, lease.ProtectedLease.impl.span plTopicValid 0#usize = ok r) ∧
+      (∃ r, lease.ProtectedLease.impl.release plTopicValid .Immediate = ok r) := by
+  have hspec := Classical.choose_spec (Classical.choose_spec (Classical.choose_spec protected_borrow_topic_ok_w))
+  obtain ⟨_, l, _, _, _, _, _, _, _, _, _, _, hlof, _⟩ := hspec
+  obtain ⟨d, hd, _⟩ := protected_lease_data_id_refines plTopicValid
+  obtain ⟨s, hs, _⟩ := protected_lease_stamp_refines plTopicValid
+  obtain ⟨n, hn, _⟩ := protected_lease_span_count_refines plTopicValid
+  obtain ⟨sp, hsp, _⟩ := protected_lease_span_refines plTopicValid 0#usize
+  obtain ⟨rl, hrl, _⟩ := protected_lease_release_refines plTopicValid .Immediate l hlof
+  exact ⟨l, hlof, protected_lease_key_refines plTopicValid l hlof,
+    protected_lease_owner_refines plTopicValid l hlof,
+    protected_lease_layout_refines plTopicValid l hlof,
+    protected_lease_header_len_refines plTopicValid l hlof,
+    protected_lease_verified_refines plTopicValid,
+    ⟨d, hd⟩, ⟨s, hs⟩, ⟨n, hn⟩, ⟨sp, hsp⟩, ⟨rl, hrl⟩⟩
+
+theorem verify_spans_padding_invariant_w :
+    type_of% (verify_spans_padding_invariant .Topic topicDataIdRust topicDeclaredSlice
+      topicSliceValid topicSliceValid
+      (Slice.from [{ offset := 0#usize, len := 8#usize }] (by scalar_tac))
+      rfl rfl (fun _ _ => rfl)) :=
+  verify_spans_padding_invariant .Topic topicDataIdRust topicDeclaredSlice
+    topicSliceValid topicSliceValid
+    (Slice.from [{ offset := 0#usize, len := 8#usize }] (by scalar_tac))
+    rfl rfl (fun _ _ => rfl)
 
 /-- Protected empty sender-list witness: both live `Native.borrow` and Rust `NativeWire::screen`
 refuse with `Membership`. -/
-def screenCheckEmpty : arrival.ScreenCheck := { screenCheck0 with sender := .Undeclared }
+def screenCheckEmpty : arrival.ScreenCheck := { wait := .Idle, sender := none, response := none }
 
 theorem protected_empty_sender_refused_w :
     member topicPlanEmpty topicSenderValid = false ∧
@@ -905,12 +1116,17 @@ theorem protected_empty_sender_refused_w :
     layout.NativeWire.impl.screen wireTopicValid rfTopicValid screenCheckEmpty =
       ok (.Err .Membership) := by
   have hm : member topicPlanEmpty topicSenderValid = false := by decide
+  have hprot : headerOf wireTopicValid.route_profile ≠ 0 := by
+    simp [wireTopicValid_profile, headerOf]
   have hrust := native_wire_screen_protected_refuses_nonmember wireTopicValid rfTopicValid
-    screenCheckEmpty (by decide) rfl (fun h => by cases h)
+    screenCheckEmpty hprot rfl (fun h => by rw [wireTopicValid_profile] at h; cases h)
   have hwf : WireOf wireTopicValid topicModeEmpty agrTopicValid :=
-    ⟨⟨topicTableEmpty, rfl, by decide⟩, layoutOf0, rfl, rfl, rfl, rfl, rfl⟩
-  have hsc : ScreenCheckOf screenCheckEmpty topicModeEmpty frmTopicValid .idle none none :=
-    ⟨rfl, by simp [topicModeEmpty, topicTableEmpty, frmTopicValid, screenCheckEmpty, screenCheck0, declaredB, hm]⟩
+    ⟨by rw [wireTopicValid_profile]; exact ⟨topicTableEmpty, rfl, by decide⟩,
+      wireOfTopicValid.2.1, wireOfTopicValid.2.2.1,
+      wireOfTopicValid.2.2.2.1, wireOfTopicValid.2.2.2.2.1, wireOfTopicValid.2.2.2.2.2.1,
+      wireOfTopicValid.2.2.2.2.2.2⟩
+  have hsc : ScreenCheckOf wireTopicValid screenCheckEmpty topicModeEmpty frmTopicValid .idle none none :=
+    ⟨rfl, by simp [topicModeEmpty, topicTableEmpty, frmTopicValid, screenCheckEmpty, senderInWire, hm]⟩
   obtain ⟨r, hr, hres⟩ := native_wire_screen_refines wireTopicValid rfTopicValid screenCheckEmpty
     topicModeEmpty agrTopicValid frmTopicValid .idle none none hwf frameOfTopicValid hsc
   rw [hrust] at hr
@@ -921,52 +1137,111 @@ theorem protected_empty_sender_refused_w :
 
 /-- Protected mismatched encoding-ID witness (`0xffff` on `0xf000` route):
 both live `Native.borrow` and Rust `NativeWire::screen` refuse with `Unprotected`, and an
-unscreened `AdmittedArrival` is unconditionally refused by `NativeLease::issue_plain`. -/
+unscreened `AdmittedArrival` is unconditionally refused by both `issue_plain` and `issue_protected`. -/
 def rfTopicMismatch : view.ArrivalFrame := { rfTopicValid with encoding_id := 65535#u16 }
 def frmTopicMismatch : Frame :=
   { frmTopicValid with packet := { frmTopicValid.packet with encoding := 65535 } }
-def arrivalTopicUnscreened : arrival.AdmittedArrival :=
-  { arrival0 with image := topicSliceValid, route_profile := .Topic, screened := false }
+noncomputable def arrivalTopicUnscreened : arrival.AdmittedArrival :=
+  { arrivalTopicScreened with screened := false }
 
 private theorem screen_topicMismatch_err :
-    layout.NativeWire.impl.screen wireTopicValid rfTopicMismatch screenCheck0 =
+    layout.NativeWire.impl.screen wireTopicValid rfTopicMismatch screenCheckTopicValid =
       ok (.Err .Unprotected) := by
-  simp [layout.NativeWire.impl.screen, wireTopicValid, wire0, rfTopicMismatch, rfTopicValid, rf0,
-    screenCheck0, profile.NativeProfile.impl.event_ok, lease.WaitPolicy.impl.advance,
-    lease.WaitPolicy.impl.is_live]
+  unfold layout.NativeWire.impl.screen
+  rw [wireTopicValid_profile]
+  simp only [screenCheckTopicValid, wire_is_declared_sender_eq, wireTopicValid_senders,
+    List.map_cons, List.map_nil, List.mem_singleton, decide_true, ↓reduceIte, bind_ok,
+    profile.NativeProfile.impl.event_ok, lease.WaitPolicy.impl.advance, lease.WaitPolicy.impl.is_live,
+    rfTopicMismatch, rfTopicValid, rf0, uncurry_apply_pair, wireTopicValid_enc]
+  simp
 
 theorem protected_mismatched_encoding_refused_w :
     (Native.borrow topicModeValid agrTopicValid frmTopicMismatch .idle).loan = none ∧
-    layout.NativeWire.impl.screen wireTopicValid rfTopicMismatch screenCheck0 =
+    layout.NativeWire.impl.screen wireTopicValid rfTopicMismatch screenCheckTopicValid =
       ok (.Err .Unprotected) ∧
-    (∀ sa, layout.NativeWire.impl.screen wireTopicValid rfTopicMismatch screenCheck0 ≠ ok (.Ok sa)) ∧
-    lease.NativeLease.impl.issue_plain arrivalTopicUnscreened =
-      ok (.Err .Unscreened) := by
+    (∀ sa, layout.NativeWire.impl.screen wireTopicValid rfTopicMismatch screenCheckTopicValid ≠ ok (.Ok sa)) ∧
+    lease.NativeLease.impl.issue_plain arrivalTopicUnscreened = ok (.Err .Unscreened) ∧
+    lease.NativeLease.impl.issue_protected arrivalTopicUnscreened = ok (.Err .Unscreened) := by
   have hfm : FrameOf rfTopicMismatch frmTopicMismatch :=
     ⟨rfl, rfl, rfl, rfl, topicBytes_len, rfl, rfl, rfl⟩
-  have hsc : ScreenCheckOf screenCheck0 topicModeValid frmTopicMismatch .idle none none :=
-    ⟨rfl, by simp only [topicModeValid, topicTableValid, topicPlanValid, topicRelValid,
-      topicSenderValid, frmTopicMismatch, frmTopicValid, screenCheck0, declaredB, member, required]; decide⟩
-  obtain ⟨r, hr, hres⟩ := native_wire_screen_refines wireTopicValid rfTopicMismatch screenCheck0
+  have hsc : ScreenCheckOf wireTopicValid screenCheckTopicValid topicModeValid frmTopicMismatch .idle none none := by
+    refine ⟨rfl, ?_⟩
+    simp only [topicModeValid, topicTableValid, topicPlanValid, topicRelValid, topicSenderValid,
+      frmTopicMismatch, frmTopicValid, screenCheckTopicValid, senderInWire, wireTopicValid_senders,
+      List.map_cons, List.map_nil, List.mem_singleton, decide_true]
+    decide
+  obtain ⟨r, hr, hres⟩ := native_wire_screen_refines wireTopicValid rfTopicMismatch screenCheckTopicValid
     topicModeValid agrTopicValid frmTopicMismatch .idle none none wireOfTopicValid hfm hsc
   rw [screen_topicMismatch_err] at hr
   simp only [ok.injEq] at hr
   subst hr
   obtain ⟨_, _, _, hloan⟩ := hres
-  have hne : ∀ sa, layout.NativeWire.impl.screen wireTopicValid rfTopicMismatch screenCheck0 ≠ ok (.Ok sa) :=
-    fun sa => native_wire_screen_protected_refuses_mismatch wireTopicValid rfTopicMismatch screenCheck0 sa
-      (by decide) (.inr (by decide))
-  have hun : lease.NativeLease.impl.issue_plain arrivalTopicUnscreened =
-      ok (.Err .Unscreened) :=
+  have hprot : headerOf wireTopicValid.route_profile ≠ 0 := by
+    simp [wireTopicValid_profile, headerOf]
+  have hne : ∀ sa, layout.NativeWire.impl.screen wireTopicValid rfTopicMismatch screenCheckTopicValid ≠ ok (.Ok sa) :=
+    fun sa => native_wire_screen_protected_refuses_mismatch wireTopicValid rfTopicMismatch screenCheckTopicValid sa
+      hprot (.inr (by rw [wireTopicValid_enc]; decide))
+  have hun : lease.NativeLease.impl.issue_plain arrivalTopicUnscreened = ok (.Err .Unscreened) :=
     native_lease_issue_unscreened arrivalTopicUnscreened rfl
-  exact ⟨hloan, screen_topicMismatch_err, hne, hun⟩
+  have hunP : lease.NativeLease.impl.issue_protected arrivalTopicUnscreened = ok (.Err .Unscreened) :=
+    native_lease_issue_protected_unscreened arrivalTopicUnscreened rfl
+  exact ⟨hloan, screen_topicMismatch_err, hne, hun, hunP⟩
 
-/-! ## Derived `Clone` witnesses (`43/43`) -/
+/-! ## Protected `Response` correlation and issuance witness -/
 
-theorem sender_membership_clone_w : type_of% (sender_membership_clone .Declared) :=
-  sender_membership_clone .Declared
-theorem call_tie_check_clone_w : type_of% (call_tie_check_clone .Matched) :=
-  call_tie_check_clone .Matched
+def respKeyValid : RouteKey :=
+  { kind := .response, resource := 0x0001, sink := some ⟨"", 2, 2, 1, 0⟩, locality := .explicitNone }
+
+def respSenderValid : RawSource := ⟨"", 1, 1, 1, 0x0001⟩
+
+def respRelValid : Relation :=
+  { role := "srv", sender := respSenderValid, key := respKeyValid, configured := .unconfigured }
+
+def respPlanValid : Plan :=
+  { key := respKeyValid, senders := [respRelValid], configured := .unconfigured }
+
+def respTenure0 : Rpc.Tenure := ⟨1, 7, 1⟩
+
+def respClient0 : Rpc.Client :=
+  { plan := respPlanValid, tenure := respTenure0, clientID := 42, sent := ⟨1, 1⟩, deadline := 100,
+    openCall := true, claimed := false }
+
+def respReplyExp0 : up_wire_e2e.response.ReplyExpectation :=
+  { client_id := { raw := 42#u32 },
+    sent_stamp := { incarnation := { raw := 1#u128 }, counter := { raw := 1#u64 } },
+    outer_commstatus := { raw := 1#i32 } }
+
+def pendingCall0 : arrival.PendingCall :=
+  { tenure := { method := 1#u32, request_id := 7#u64, generation := 1#u64 },
+    route_method := 1#u32, state := .Open, deadline := 100#u64, reply := respReplyExp0 }
+
+def respScreen0 : arrival.ResponseScreen :=
+  { call := pendingCall0, observed := pendingCall0.tenure, response_created := none, response_ttl := none }
+
+theorem screen_check_response_w :
+    type_of% (screen_check_response_refines .Idle { raw := 1#u32 } respScreen0) :=
+  screen_check_response_refines .Idle { raw := 1#u32 } respScreen0
+
+theorem pending_call_correlates_w :
+    arrival.PendingCall.impl.correlates pendingCall0 pendingCall0.tenure = ok true := by
+  have hpc : PendingCallOf pendingCall0 respClient0
+      { bytes := [], sender := respSenderValid, status := some 1, encoding := 61440, present := true } :=
+    ⟨rfl, rfl, rfl, ⟨fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩, rfl, rfl, rfl, by decide⟩
+  obtain ⟨b, hb, hbeq⟩ := Headline.pending_call_correlates_refines pendingCall0 pendingCall0.tenure
+    respClient0 respTenure0 _ hpc rfl
+  have hc : (Rpc.correlate respClient0 respTenure0).isSome = true := by decide
+  rw [hb, hbeq, hc]
+
+/-! ## Derived `Clone` witnesses (`44/44`) -/
+
+theorem data_id_clone_w : type_of% (data_id_clone { raw := 1#u32 }) :=
+  data_id_clone { raw := 1#u32 }
+theorem covered_span_clone_w : type_of% (covered_span_clone { offset := 0#usize, len := 8#usize }) :=
+  covered_span_clone { offset := 0#usize, len := 8#usize }
+theorem call_state_clone_w : type_of% (call_state_clone .Open) :=
+  call_state_clone .Open
+theorem call_tenure_clone_w : type_of% (call_tenure_clone pendingCall0.tenure) :=
+  call_tenure_clone pendingCall0.tenure
 theorem storage_reservation_clone_w : type_of% (storage_reservation_clone .Reserved) :=
   storage_reservation_clone .Reserved
 theorem copy_mechanism_clone_w : type_of% (copy_mechanism_clone .RaceFree) :=
@@ -994,8 +1269,6 @@ theorem layout_agreement_clone_w : type_of% (layout_agreement_clone .Matching) :
   layout_agreement_clone .Matching
 theorem declaration_check_clone_w : type_of% (declaration_check_clone .Flattened) :=
   declaration_check_clone .Flattened
-theorem release_check_clone_w : type_of% (release_check_clone .Complete) :=
-  release_check_clone .Complete
 theorem registry_state_clone_w : type_of% (registry_state_clone (.Registered 61440#u16)) :=
   registry_state_clone (.Registered 61440#u16)
 theorem layout_evidence_clone_w : type_of% (layout_evidence_clone layoutEv0) :=

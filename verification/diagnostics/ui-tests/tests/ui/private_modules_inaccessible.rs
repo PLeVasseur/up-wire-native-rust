@@ -8,7 +8,7 @@ use up_wire_native::view::ArrivalFrame;
 
 fn main() {
     let _ = (
-        core::any::type_name::<AdmittedArrival<'static>>(),
+        core::any::type_name::<AdmittedArrival<'static, 'static>>(),
         core::any::type_name::<CopyPlan>(),
         core::any::type_name::<NativeWire>(),
         core::any::type_name::<NativeLease>(),

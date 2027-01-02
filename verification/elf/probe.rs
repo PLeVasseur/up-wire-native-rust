@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Bare-metal probe for layout, arrival, view, copy_plan, lease and profile. It exercises the
-//! 134 A01 operations (83 functions, 43 extracted Clone impls and 8 extracted PartialEq impls)
-//! and four cold clones (WireSetup, NativeWire, ArrivalFrame and ScreenCheck), for 47 clones in
-//! total. Cold Debug, Display, Error, Hash, Ord, PartialOrd and 44 non-extracted PartialEq impls
-//! are outside this probe. Inlining can eliminate individual symbols.
-//! Each non-inlined audit group has a separate stack report. The lease fixture exercises
-//! issue_plain, write_once, transmit, abandon and header staging on their successful paths.
+//! Bare-metal probe for layout, arrival, view, copy_plan, lease, protected Profile 1 lease
+//! issuance, and profile operations. Each non-inlined audit group has a separate stack report.
+//! Inlining can eliminate individual symbols. Executed only under emulation (QEMU_EMULATED_ONLY).
 
 use core::hint::black_box;
+use up_core::{LeaseEvidence, LoanAccessClass, UStatusCode};
+use up_wire_e2e::{
+    DataId, E2eProfile1, Incarnation, OriginKind, ReplyDescriptor, ReplyExpectation, ReplyOutcome,
+    SequenceCounter, SequenceStamp,
+};
 use up_wire_native::*;
+
+#[repr(align(64))]
+struct Aligned<const N: usize>([u8; N]);
+
+const SENDER_A: DataId = DataId::new(0xd10b_aa8f);
+const CLIENT_ID: DataId = DataId::new(0x0011_2233);
+const DECLARED: [DataId; 1] = [SENDER_A];
 
 /// A scalar view of an observed result, so the probe escapes only integers (never an aggregate
 /// with padding) through `black_box`.
@@ -93,22 +101,23 @@ impl<T: Seen> Seen for Result<T, BorrowError> {
         }
     }
 }
-impl Seen for PendingArrival<'_> {
+impl Seen for PendingArrival<'_, '_> {
     #[inline(always)]
     fn seen(self) -> u64 {
         self.extent().seen() ^ u64::from(self.is_screened())
     }
 }
-impl Seen for AdmittedArrival<'_> {
+impl Seen for AdmittedArrival<'_, '_> {
     #[inline(always)]
     fn seen(self) -> u64 {
-        self.image().len() as u64
+        (self.image_len() as u64)
             ^ self.branch().seen()
             ^ self.key().seen()
             ^ self.layout().seen()
             ^ self.profile().seen()
             ^ u64::from(self.header_len())
             ^ u64::from(self.is_screened())
+            ^ u64::from(self.plain_image().is_some())
     }
 }
 impl Seen for ExtentCeiling {
@@ -210,7 +219,7 @@ impl Seen for PayloadPresence {
 impl Seen for ArrivalFrame {
     #[inline(always)]
     fn seen(self) -> u64 {
-        self.base ^ self.capacity ^ self.payload_len ^ u64::from(self.encoding_id)
+        self.base() ^ self.capacity() ^ self.payload_len() ^ u64::from(self.encoding_id())
     }
 }
 impl Seen for TransmitState {
@@ -224,22 +233,28 @@ impl Seen for TransmitState {
     }
 }
 
-fn frame(base: u64, len: u64, fp: u64) -> ArrivalFrame {
-    ArrivalFrame {
-        base,
-        capacity: black_box(len),
-        initialized: black_box(len),
-        generation: black_box(1),
-        payload_len: len,
-        presence: PayloadPresence::Present,
-        exclusion: WriterExclusion::Exclusive,
-        encoding_id: black_box(0xf001),
-        writer: Some(WriterEvidence {
+fn frame_for(buf: &[u8], len: u64, align: u32, enc: u16, fp: u64) -> Option<ArrivalFrame> {
+    let cap = u32::try_from(buf.len()).ok()?;
+    let init = u32::try_from(len).ok()?.min(cap);
+    ArrivalFrame::from_lease_evidence(
+        LeaseEvidence {
+            payload_base: buf.as_ptr().addr(),
+            payload_align: align,
+            extent: cap,
+            initialized_len: init,
+            generation: black_box(1),
+            access_class: LoanAccessClass::Held,
+        },
+        len,
+        PayloadPresence::Present,
+        enc,
+        Some(WriterEvidence {
             fingerprint: fp,
             generation: 1,
             selector: None,
         }),
-    }
+    )
+    .ok()
 }
 
 fn peer(level: u32) -> PeerCompatibility {
@@ -252,15 +267,7 @@ fn peer(level: u32) -> PeerCompatibility {
 }
 
 #[inline(never)]
-fn audit_layout(
-    size: u32,
-    align: u32,
-    header: u32,
-    spans: &[FieldSpan],
-    fp: u64,
-    base: u64,
-    image: &[u8],
-) {
+fn audit_layout(size: u32, align: u32, header: u32, spans: &[FieldSpan], fp: u64, image: &[u8]) {
     let Ok(layout) = NativeLayout::new(size, align) else {
         return;
     };
@@ -297,14 +304,15 @@ fn audit_layout(
     };
     see(ceiling);
     see(extent.exceeds_ceiling(ceiling));
+    let route_spans = [FieldSpan { offset: 0, size }];
     let request = WireSetup {
         route: NativeProfile::Response,
-        ceiling: ceiling,
+        ceiling,
         value_layout: LayoutEvidence {
             value: layout,
             agreement: LayoutAgreement::Matching.clone(),
             declaration: DeclarationCheck::Flattened.clone(),
-            release: ReleaseCheck::Complete.clone(),
+            spans: Some(&route_spans),
         }
         .clone(),
         encoding: EncodingEvidence {
@@ -323,17 +331,24 @@ fn audit_layout(
             selector: None,
         }
         .clone(),
+        declared_senders: &DECLARED,
     };
     let request = request.clone();
     match NativeWire::setup(&request) {
         Ok(wire) => {
             let wire = wire.clone();
-            let arrival = frame(base, image.len() as u64, fp).clone();
+            let Some(arrival) = frame_for(image, image.len() as u64, align, 0xf001, fp) else {
+                return;
+            };
+            let arrival = arrival.clone();
             see(wire.layout());
             see(wire.profile());
             see(wire.ceiling());
             see(wire.encoding_id());
             see(wire.access());
+            see(wire.covered_spans().len());
+            see(wire.declared_senders().len());
+            see(wire.is_declared_sender(SENDER_A));
             see(wire.value_identity(&arrival));
             if let Ok(pending) = wire.precopy(&arrival) {
                 see(pending.extent());
@@ -346,7 +361,7 @@ fn audit_layout(
                 }
             }
             see(wire.preflight(&arrival, image));
-            if let Some(evidence) = arrival.writer {
+            if let Some(evidence) = arrival.writer() {
                 see(wire.matches_writer(&evidence.clone()));
             }
         }
@@ -357,14 +372,16 @@ fn audit_layout(
 }
 
 #[inline(never)]
-fn audit_view(size: u32, header: u32, base: u64, len: u64, dest: u64, cap: u64) {
+fn audit_view(size: u32, header: u32, image: &[u8], dest: &[u8]) {
     let Ok(layout) = NativeLayout::new(size, 8) else {
         return;
     };
-    let arrival = frame(base, len, 0);
+    let Some(arrival) = frame_for(image, image.len() as u64, 8, 0xf001, 0) else {
+        return;
+    };
     let copy = CopyPreparation {
-        destination: dest,
-        capacity: cap,
+        destination: dest.as_ptr().addr() as u64,
+        capacity: dest.len() as u64,
         reservation: StorageReservation::Reserved.clone(),
         mechanism: CopyMechanism::RaceFree.clone(),
     }
@@ -413,7 +430,6 @@ fn audit_copy_plan(len: u64, which: u8) {
 #[inline(never)]
 fn audit_lease(
     size: u32,
-    base: u64,
     limit: u64,
     now: u64,
     value_image: &[u8],
@@ -454,7 +470,7 @@ fn audit_lease(
             value: layout,
             agreement: LayoutAgreement::Matching,
             declaration: DeclarationCheck::Flattened,
-            release: ReleaseCheck::Complete,
+            spans: None,
         },
         encoding: EncodingEvidence {
             encoding_id: black_box(0xf001),
@@ -469,20 +485,15 @@ fn audit_lease(
             generation: 1,
             selector: None,
         },
+        declared_senders: &[],
     };
     let Ok(wire) = NativeWire::setup(&request) else {
         return;
     };
-    let arrival = frame(base, value_image.len() as u64, 7);
-    let gate = ScreenCheck {
-        wait,
-        sender: SenderMembership::Declared.clone(),
-        call_tie: CallTieCheck::Matched.clone(),
-        call_deadline: limit,
-        response_created: Some(0),
-        response_ttl: Some(limit),
-    }
-    .clone();
+    let Some(arrival) = frame_for(value_image, value_image.len() as u64, 8, 0xf001, 7) else {
+        return;
+    };
+    let gate = ScreenCheck::plain(wait).clone();
     if let Ok(screened_pre) = wire.screen(&arrival, &gate) {
         see(screened_pre.precopy());
     }
@@ -504,17 +515,14 @@ fn audit_lease(
     see(key.base());
     see(key.generation());
     see(key.backing());
-    // Keep the second key independent even when for_frame is inlined.
-    let mut other = arrival;
-    other.generation = black_box(other.generation);
-    see(key == StorageKey::for_frame(&other, &wire.access()));
+    see(key == StorageKey::for_frame(&arrival, &wire.access()));
     see(owner == owner.release(ReturnTiming::Later.clone()));
     see(lease.layout());
     see(lease.header_len());
     let released = lease.release(ReturnTiming::Immediate);
     see(released.owner());
     let path = TransmitPath::Forwarding {
-        address: base,
+        address: value_image.as_ptr().addr() as u64,
         alignment: limit,
         mechanism: CopyMechanism::RaceFree,
     }
@@ -523,8 +531,6 @@ fn audit_lease(
     let granted = TransmitState::Pending.grant(&wire, path);
     see(granted);
     if let Ok(granted) = granted {
-        // A 48-byte staging image is too short for the 56-byte Plain Value. Exercise the
-        // TransmitError clone on refusal, then retry the unchanged grant.
         see(granted.write_once(&wire, header_image));
         let ready = granted.clone().write_once(&wire, value_image);
         see(ready);
@@ -536,6 +542,197 @@ fn audit_lease(
     if let Some(staged) = StagingBuffer::stage(header_image) {
         see(staged.image().len());
         see(staged.select_branch());
+    }
+}
+
+#[inline(always)]
+fn copy_bytes(dst: &mut [u8], offset: usize, src: &[u8]) {
+    let mut i = 0usize;
+    while let Some(&b) = src.get(i) {
+        if let Some(slot) = dst.get_mut(offset.saturating_add(i)) {
+            *slot = b;
+        }
+        i = i.saturating_add(1);
+    }
+}
+
+#[inline(never)]
+fn audit_protected(route_sel: u8, counter: u64) {
+    let Ok(layout) = NativeLayout::new(16, 8) else {
+        return;
+    };
+    let spans = [
+        FieldSpan { offset: 0, size: 8 },
+        FieldSpan {
+            offset: 12,
+            size: 4,
+        },
+    ];
+    let route = match route_sel {
+        0 => NativeProfile::Topic,
+        1 => NativeProfile::Request,
+        _ => NativeProfile::Response,
+    };
+    let setup = WireSetup {
+        route,
+        ceiling: ExtentCeiling::V1,
+        value_layout: LayoutEvidence {
+            value: layout,
+            agreement: LayoutAgreement::Matching,
+            declaration: DeclarationCheck::Flattened,
+            spans: Some(&spans),
+        },
+        encoding: EncodingEvidence {
+            encoding_id: 0xf001,
+            registry: RegistryState::Registered(0xf001),
+        },
+        access: AccessEvidence {
+            path: AccessPath::Direct(peer(4)),
+            copy_service: None,
+        },
+        writer: WriterRequirement {
+            fingerprint: 7,
+            generation: 1,
+            selector: None,
+        },
+        declared_senders: &DECLARED,
+    };
+    let Ok(wire) = NativeWire::setup(&setup) else {
+        return;
+    };
+    let Ok(cnt) = SequenceCounter::new(counter) else {
+        return;
+    };
+    let Ok(inc) = Incarnation::new(1) else {
+        return;
+    };
+    let stamp = SequenceStamp::new(cnt, inc);
+    let mut buf = Aligned([0u8; 64]);
+    let hdr_len = wire.profile().header_len() as usize;
+    let outer_len = hdr_len.saturating_add(16);
+    copy_bytes(&mut buf.0, hdr_len, b"PROTECT1");
+    copy_bytes(&mut buf.0, hdr_len.saturating_add(12), b"END!");
+    let Some(body) = buf.0.get(hdr_len..outer_len) else {
+        return;
+    };
+    let mut hdr_copy = [0u8; 48];
+    let sealed_len = match route {
+        NativeProfile::Topic => {
+            if let Ok(hdr) = E2eProfile1::protect_origin_spans(
+                OriginKind::Topic,
+                SENDER_A,
+                stamp,
+                body,
+                wire.covered_spans(),
+            ) {
+                copy_bytes(&mut hdr_copy, 0, hdr.as_bytes());
+                hdr.as_bytes().len()
+            } else {
+                0
+            }
+        }
+        NativeProfile::Request => {
+            if let Ok(hdr) = E2eProfile1::protect_origin_spans(
+                OriginKind::Request,
+                SENDER_A,
+                stamp,
+                body,
+                wire.covered_spans(),
+            ) {
+                copy_bytes(&mut hdr_copy, 0, hdr.as_bytes());
+                hdr.as_bytes().len()
+            } else {
+                0
+            }
+        }
+        NativeProfile::Response => {
+            if let Ok(hdr) = E2eProfile1::protect_reply_spans(
+                &ReplyDescriptor {
+                    server_id: SENDER_A,
+                    client_id: CLIENT_ID,
+                    sent_stamp: stamp,
+                    outcome: ReplyOutcome::Value,
+                },
+                body,
+                wire.covered_spans(),
+            ) {
+                copy_bytes(&mut hdr_copy, 0, hdr.as_bytes());
+                hdr.as_bytes().len()
+            } else {
+                0
+            }
+        }
+        NativeProfile::Plain => 0,
+    };
+    if sealed_len != hdr_len {
+        return;
+    }
+    if let Some(src_hdr) = hdr_copy.get(..sealed_len) {
+        copy_bytes(&mut buf.0, 0, src_hdr);
+    }
+    let Some(slice) = buf.0.get(..outer_len) else {
+        return;
+    };
+    let Some(arrival) = frame_for(slice, outer_len as u64, 8, 0xf001, 7) else {
+        return;
+    };
+    let timely = DeadlineBound {
+        limit: 100,
+        observed: Some(50),
+    };
+    let tenure = CallTenure {
+        method: 1,
+        request_id: 2,
+        generation: 3,
+    };
+    let check = if route == NativeProfile::Response {
+        let call = PendingCall {
+            tenure,
+            route_method: 1,
+            state: CallState::Open,
+            deadline: 100,
+            reply: ReplyExpectation {
+                client_id: CLIENT_ID,
+                sent_stamp: stamp,
+                outer_commstatus: UStatusCode::OK,
+            },
+        };
+        see(call.correlates(tenure));
+        ScreenCheck::response(
+            WaitPolicy::Bounded {
+                operation: timely,
+                ttl: Some(timely),
+            },
+            SENDER_A,
+            ResponseScreen {
+                call,
+                observed: tenure,
+                response_created: Some(40),
+                response_ttl: Some(100),
+            },
+        )
+    } else {
+        ScreenCheck::ingress(WaitPolicy::Idle, SENDER_A)
+    };
+    let Ok(screened) = wire.screen(&arrival, &check) else {
+        return;
+    };
+    let Ok(admitted) = screened.preflight(slice) else {
+        return;
+    };
+    see(admitted.plain_image().is_none());
+    match NativeLease::issue_protected(admitted) {
+        Ok(lease) => {
+            see(lease.owner());
+            see(lease.key());
+            see(lease.layout());
+            see(lease.header_len());
+            see(lease.span_count());
+            see(lease.span(0).map(|s| s.len()));
+            see(lease.verified().span_count());
+            see(lease.release(ReturnTiming::Immediate).owner());
+        }
+        Err(err) => see(Err::<(), BorrowError>(err)),
     }
 }
 
@@ -568,8 +765,12 @@ fn audit_profile(size: u32, n: u64, image: &[u8], which: u8) {
 
 /// Harness entry: drive every audit group with opaque arguments.
 pub fn up_audit_entry() {
-    let header_image: &[u8] = black_box(&[0u8; 48]);
-    let value_image: &[u8] = black_box(&[0u8; 56]);
+    let header_buf = Aligned([0u8; 48]);
+    let value_buf = Aligned([0u8; 56]);
+    let copy_buf = Aligned([0u8; 64]);
+    let header_image: &[u8] = black_box(&header_buf.0);
+    let value_image: &[u8] = black_box(&value_buf.0);
+    let copy_dest: &[u8] = black_box(&copy_buf.0);
     let spans_buf = [
         FieldSpan { offset: 0, size: 4 },
         FieldSpan { offset: 4, size: 4 },
@@ -581,26 +782,20 @@ pub fn up_audit_entry() {
         black_box(48),
         spans,
         black_box(7),
-        black_box(4096),
         value_image,
     );
-    audit_view(
-        black_box(8),
-        black_box(48),
-        black_box(4096),
-        black_box(56),
-        black_box(8192),
-        black_box(16384),
-    );
+    audit_view(black_box(8), black_box(48), value_image, copy_dest);
     audit_copy_plan(black_box(56), black_box(1));
     audit_lease(
         black_box(56),
-        black_box(4096),
         black_box(8),
         black_box(3),
         value_image,
         header_image,
         black_box(2),
     );
+    audit_protected(black_box(0), black_box(1));
+    audit_protected(black_box(1), black_box(2));
+    audit_protected(black_box(2), black_box(3));
     audit_profile(black_box(8), black_box(48), header_image, black_box(3));
 }
