@@ -33,10 +33,11 @@ env:
 
 jobs:
   rust:
-    uses: PLeVasseur/up-verify-harness/.github/workflows/rust-stock.yml@092ed517a756de10c146439758690a7c5bbf8f5f
+    uses: PLeVasseur/up-verify-harness/.github/workflows/rust-stock.yml@928187292f01803129c4ef2b6c68793f95058568
     with:
       manifest-path: "safety-core/Cargo.toml"
       toolchain: "1.100.1"
+      msrv-toolchain: "1.89.0"
       all-features: false
       run-doc: true
       deny-config: "deny.toml"
@@ -48,7 +49,7 @@ jobs:
       elf-qemu: true
       elf-stack-budget: "4096"
       tools-repo: "PLeVasseur/up-verify-harness"
-      tools-ref: "092ed517a756de10c146439758690a7c5bbf8f5f"
+      tools-ref: "928187292f01803129c4ef2b6c68793f95058568"
 
   ui-tests:
     if: github.event_name != 'pull_request_target'
@@ -236,7 +237,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: "PLeVasseur/up-verify-harness"
-          ref: "092ed517a756de10c146439758690a7c5bbf8f5f"
+          ref: "928187292f01803129c4ef2b6c68793f95058568"
           path: tools
           persist-credentials: false
 
@@ -384,7 +385,7 @@ jobs:
           export_lean_path="${spec_dir}/.lake/build/lib/lean:${proj_lean_path}"
 
           export_ndjson="$tmp/export.ndjson"
-          LEAN_PATH="$export_lean_path" "$leanexport" "${mod_roots[@]}" -- "${decl_roots[@]}" >"$export_ndjson"
+          LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$export_lean_path" "$leanexport" "${mod_roots[@]}" -- "${decl_roots[@]}" >"$export_ndjson"
 
           cat <<'EOF' >"$tmp/nanoda.json"
           {
@@ -431,10 +432,10 @@ jobs:
           )
           mapfile -t comp_thms < <(jq -r '.theorem_names[]' repo/proofs/comparator.json)
           mapfile -t comp_axioms < <(jq -r '.permitted_axioms[]' repo/proofs/comparator.json)
-          LEAN_PATH="$export_lean_path" "$leanexport" UpWireNativeContract -- \
+          LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$export_lean_path" "$leanexport" UpWireNativeContract -- \
             "${comparator_builtins[@]}" "${comp_axioms[@]}" "${comp_thms[@]}" \
             >"$tmp/comparator-challenge.ndjson"
-          LEAN_PATH="$export_lean_path" "$leanexport" UpWireNativeCoreAllProofs -- \
+          LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$export_lean_path" "$leanexport" UpWireNativeCoreAllProofs -- \
             "${comparator_builtins[@]}" "${comp_axioms[@]}" "${comp_thms[@]}" \
             >"$tmp/comparator-solution.ndjson"
           (
