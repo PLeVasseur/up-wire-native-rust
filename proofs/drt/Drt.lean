@@ -429,36 +429,28 @@ private def evalAccess (tokens : Array String) : Except String String := do
   let agr : Agreement :=
     { route := "r", expected := ident, built := ident, encoding := 0, release := none,
       peerGeneration := 0, deployment := ⟨none, []⟩, path := path, copyService := svc }
-  let baseRangeOk := decide (base + cap ≤ u64Max)
-  let stOk : Bool :=
-    pres && decide (base ≠ 0 ∧ plen ≤ cap ∧ plen ≤ init) && baseRangeOk
-  let pmOk : Bool :=
-    match path with
-    | .direct t => excl && t.eligible
-    | .copy dest dcap res rf =>
-      res && rf && svc.all (fun p => p.1 == p.2) &&
-        decide (dest ≠ 0 ∧ dest ≠ base ∧ dest % align = 0 ∧ plen ≤ dcap ∧
-          (dest + dcap ≤ base ∨ base + cap ≤ dest)) && pathRangeOk && baseRangeOk
-  let profLegal : String :=
-    if stOk && pmOk then
-      if plen ≤ 1024 then
-        let frm : Frame :=
-          { packet := { bytes := List.replicate plen 0, sender := mkSender, status := none,
-                        encoding := 0, present := pres },
-            base := base, capacity := cap, writer := none, generation := gen,
-            initialized := init, exclusive := excl, records := .owned }
-        let s1 := Native.storageOK agr frm
-        let p1 := Native.permitted path agr frm
-        let l1 := UPProtocol.Profile.Wires.Native.legalAccessOK (mkProfileCtx addrLimit64) agr frm
-        if s1 && p1 && l1 then "1" else "0"
-      else "1"
-    else "na"
-  let frmMeta : Frame :=
-    { packet := { bytes := [], sender := mkSender, status := none, encoding := 0, present := pres },
+  let frm : Frame :=
+    { packet := { bytes := List.replicate plen 0, sender := mkSender, status := none,
+                  encoding := 0, present := pres },
       base := base, capacity := cap, writer := none, generation := gen,
       initialized := init, exclusive := excl, records := .owned }
-  let judged := Native.judgedAddress agr frmMeta
-  let k := Native.key frmMeta path
+  let baseRangeOk := decide (base + cap ≤ u64Max)
+  let stOk : Bool := Native.storageOK agr frm && baseRangeOk
+  let pmOk : Bool :=
+    Native.permitted path agr frm &&
+      match path with
+      | .direct _ => true
+      | .copy _ _ _ _ => pathRangeOk && baseRangeOk
+  let profLegal : String :=
+    if stOk && pmOk then
+      if UPProtocol.Profile.Wires.Native.legalAccessOK (mkProfileCtx addrLimit64) agr frm then
+        "1"
+      else
+        "0"
+    else
+      "na"
+  let judged := Native.judgedAddress agr frm
+  let k := Native.key frm path
   return s!"access {id} ok {bStr stOk} {bStr pmOk} {profLegal} {judged} {k.base} {k.generation} {k.backing} {optNatStr stagedHdr} {optNatStr copiedPay}"
 
 private def evalBranch (tokens : Array String) : Except String String := do

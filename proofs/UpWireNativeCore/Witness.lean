@@ -1232,6 +1232,582 @@ theorem pending_call_correlates_w :
   have hc : (Rpc.correlate respClient0 respTenure0).isSome = true := by decide
   rw [hb, hbeq, hc]
 
+/-- Valid protected Response route key (`sink = none`, method `0x0001`). -/
+def respKeyVal : RouteKey :=
+  { kind := .response, resource := 0x0001, sink := none, locality := .explicitNone }
+
+def respRelVal : Relation :=
+  { role := "srv", sender := respSenderValid, key := respKeyVal, configured := .unconfigured }
+
+def respPlanVal : Plan :=
+  { key := respKeyVal, senders := [respRelVal], configured := .unconfigured }
+
+def respClientVal : Rpc.Client :=
+  { plan := respPlanVal, tenure := respTenure0, clientID := 42, sent := ⟨1, 1⟩, deadline := 100,
+    openCall := true, claimed := false }
+
+def respModeValid : Mode := .reply respClientVal respTenure0
+
+def agrRespValid : Agreement := agrTopicValid
+
+private theorem respTuple_isSome : (tuple respKeyVal respSenderValid).isSome = true := by decide
+
+def respTupleBytes : Bytes := (tuple respKeyVal respSenderValid).get respTuple_isSome
+
+private theorem tuple_respValid : tuple respKeyVal respSenderValid = some respTupleBytes := by
+  simp [respTupleBytes]
+
+/-- Derived canonical E2E Data-ID for `(respKeyVal, respSenderValid)` without unfolding SHA-256. -/
+def respDataID : Nat := readBE ((sha256 respTupleBytes).take 4)
+
+private theorem respDataID_lt : respDataID < 256 ^ 4 := by
+  have h1 := readBE_lt ((sha256 respTupleBytes).take 4)
+  have h2 : ((sha256 respTupleBytes).take 4).length ≤ 4 := List.length_take_le _ _
+  exact lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by norm_num) h2)
+
+def respDataIdRust : up_wire_e2e.data_id.DataId :=
+  { raw := UScalar.ofNatCore respDataID (by
+      have := respDataID_lt
+      change respDataID < 2 ^ 32; omega) }
+
+private theorem respDataIdRust_val : respDataIdRust.raw.val = respDataID := by
+  simp [respDataIdRust, UScalar.ofNatCore_val_eq]
+
+def respDeclaredSlice : Slice up_wire_e2e.data_id.DataId :=
+  Slice.from [respDataIdRust] (by scalar_tac)
+
+def setupRespValid : layout.WireSetup :=
+  { setupTopicValid with
+    route := .Response,
+    declared_senders := respDeclaredSlice }
+
+theorem setupOfRespValid : SetupOf .v1 setupRespValid respModeValid agrRespValid := by
+  refine ⟨ceiling_v1.symm, ⟨respClientVal, respTenure0, rfl⟩, layoutOf0,
+    ⟨fun _ => rfl, fun _ => rfl⟩, rfl, registryOf_singleton 61440#u16, rfl, rfl,
+    ?_, by decide, spansOfTopicValid, fun _ => by simp [setupRespValid, respDeclaredSlice], rfl, rfl⟩
+  simp [setupRespValid, setupTopicValid, setup0, accessEv0, path0, prep0, u64_max_eq]
+
+private theorem deriveID_respValid : deriveID respKeyVal respSenderValid = some respDataID := by
+  simp [deriveID, tuple_respValid, respDataID]
+
+private theorem validate_respPlanVal : validate respPlanVal = .ok [respDataID] := by
+  have h1 : respPlanVal.key.locality ≠ .missing := by decide
+  have h2 : (context respPlanVal.key.locality).isNone = false := by decide
+  have h3 : validRouteKey respPlanVal.key = true := by decide
+  have h4 : respPlanVal.key.sink.any (fun dest => dest.authority.isEmpty) = false := by decide
+  have h5 : checkRelation respPlanVal respRelVal = .ok respDataID := by
+    unfold checkRelation
+    have hr1 : ({ respRelVal.key with locality := respPlanVal.key.locality } = respPlanVal.key) := rfl
+    have hr2 : respRelVal.key.locality ≠ .missing := by decide
+    have hr3 : context respRelVal.key.locality = some "" := rfl
+    have hr4 : context respPlanVal.key.locality = some "" := rfl
+    have hr5 : required respPlanVal.key respRelVal.sender = true := by decide
+    have hr6 : authorityAgreement respPlanVal.configured respPlanVal.key.locality = .ok true := by decide
+    have hr7 : authorityAgreement respRelVal.configured respRelVal.key.locality = .ok true := by decide
+    have hr8 : (if respPlanVal.key.kind == .request then (respPlanVal.key.sink.map RawSource.resource).getD 0
+        else respRelVal.sender.resource) = (respPlanVal.key.resource : Int) := by decide
+    have hdrv : deriveID respRelVal.key respRelVal.sender = some respDataID := deriveID_respValid
+    simp only [hr1, hr2, hr3, hr4, hr5, hr6, hr7, hr8, hdrv,
+      ↓reduceIte, Pure.pure, Except.pure, ne_eq, not_true_eq_false]
+  unfold validate
+  simp only [h1, h2, h3, h4, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+  unfold collectIDs
+  have h5' : checkRelation respPlanVal respRelVal = .ok respDataID := h5
+  change (do
+    let n ← checkRelation respPlanVal respRelVal
+    if respRelVal.sender ∈ ([] : List RawSource) then
+      throw (Issue.mk respPlanVal.key respRelVal.role (some respRelVal.sender) .duplicateSender [respRelVal.sender])
+    if n ∈ ([] : List Nat) then
+      throw (Issue.mk respPlanVal.key respRelVal.role (some respRelVal.sender) .collision [respRelVal.sender])
+    collectIDs respPlanVal (respRelVal.sender :: []) (n :: []) []) = .ok [respDataID]
+  simp only [h5', List.not_mem_nil, ↓reduceIte, collectIDs, List.reverse_singleton,
+    Bind.bind, Except.bind]
+
+private theorem bindSource_respValid :
+    bindSource respPlanVal respSenderValid = .bound ⟨respDataID, [respDataID]⟩ := by
+  have hm : member respPlanVal respSenderValid = true := by decide
+  have hc : configureRoute respPlanVal = some [respDataID] := by
+    unfold configureRoute enable
+    split
+    · rename_i why heq; rw [validate_respPlanVal] at heq; cases heq
+    · rename_i ids heq
+      rw [validate_respPlanVal] at heq
+      cases heq; rfl
+  have hdrv : deriveID respPlanVal.key respSenderValid = some respDataID := deriveID_respValid
+  simp only [bindSource, hm, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hc, hdrv]
+
+/-- 40-byte Profile 1 Response header front (`[0,40)`) for a 56-byte Value reply matching
+`respClientVal` (`clientID = 42`, `stamp = ⟨1, 1⟩`, `result = 0`, `status = 0`, `refusal = 0`). -/
+def respFront : Bytes :=
+  writeBE 4 respDataID ++ writeBE 4 56 ++ writeBE 6 1 ++ writeBE 10 1 ++
+    writeBE 4 42 ++ [3, 0, 0, 0, 0] ++ List.replicate 7 0
+
+def respPayload : Bytes := List.replicate 8 0
+def respCrcVal : Nat := (crc (respFront ++ respPayload)).toNat
+def respBytes : Bytes := respFront ++ writeBE 8 respCrcVal ++ respPayload
+
+private theorem respFront_len : respFront.length = 40 := by
+  simp [respFront, writeBE_length]
+
+private theorem respBytes_len : respBytes.length = 56 := by
+  simp [respBytes, respFront_len, writeBE_length, respPayload]
+
+private theorem respBytes_take40 : respBytes.take 40 = respFront := by
+  simp [respBytes, respFront_len]
+
+private theorem respBytes_field0 : E2E.field respBytes 0 4 = respDataID := by
+  have hl : (writeBE 4 respDataID).length = 4 := writeBE_length 4 respDataID
+  have hslice : (respBytes.drop 0).take 4 = writeBE 4 respDataID := by
+    simp [respBytes, respFront, List.append_assoc, hl]
+  rw [E2E.field, hslice]
+  exact readBE_writeBE 4 respDataID respDataID_lt
+
+private theorem respBytes_field4 : E2E.field respBytes 4 4 = 56 := by
+  have hl0 : (writeBE 4 respDataID).length = 4 := writeBE_length 4 respDataID
+  have hl4 : (writeBE 4 56).length = 4 := writeBE_length 4 56
+  have hslice : (respBytes.drop 4).take 4 = writeBE 4 56 := by
+    simp [respBytes, respFront, List.append_assoc, hl0, hl4]
+  rw [E2E.field, hslice]
+  exact readBE_writeBE 4 56 (by norm_num)
+
+private theorem respBytes_field8 : E2E.field respBytes 8 6 = 1 := by
+  have hpre : (writeBE 4 respDataID ++ writeBE 4 56).length = 8 := by simp [writeBE_length]
+  have hl8 : (writeBE 6 1).length = 6 := writeBE_length 6 1
+  have hassoc : respBytes = (writeBE 4 respDataID ++ writeBE 4 56) ++ (writeBE 6 1 ++
+      (writeBE 10 1 ++ (writeBE 4 42 ++ ([3, 0, 0, 0, 0] ++
+        (List.replicate 7 0 ++ (writeBE 8 respCrcVal ++ respPayload)))))) := by
+    simp [respBytes, respFront, List.append_assoc]
+  have hdrop : respBytes.drop 8 = writeBE 6 1 ++ (writeBE 10 1 ++ (writeBE 4 42 ++
+      ([3, 0, 0, 0, 0] ++ (List.replicate 7 0 ++ (writeBE 8 respCrcVal ++ respPayload))))) := by
+    rw [hassoc, List.drop_append_of_le_length (by omega), List.drop_eq_nil_of_le (by omega), List.nil_append]
+  rw [E2E.field, hdrop, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+  exact readBE_writeBE 6 1 (by norm_num)
+
+private theorem respBytes_field14 : E2E.field respBytes 14 10 = 1 := by
+  have hpre : (writeBE 4 respDataID ++ writeBE 4 56 ++ writeBE 6 1).length = 14 := by
+    simp [writeBE_length]
+  have hl14 : (writeBE 10 1).length = 10 := writeBE_length 10 1
+  have hassoc : respBytes = (writeBE 4 respDataID ++ writeBE 4 56 ++ writeBE 6 1) ++
+      (writeBE 10 1 ++ (writeBE 4 42 ++ ([3, 0, 0, 0, 0] ++
+        (List.replicate 7 0 ++ (writeBE 8 respCrcVal ++ respPayload))))) := by
+    simp [respBytes, respFront, List.append_assoc]
+  have hdrop : respBytes.drop 14 = writeBE 10 1 ++ (writeBE 4 42 ++ ([3, 0, 0, 0, 0] ++
+      (List.replicate 7 0 ++ (writeBE 8 respCrcVal ++ respPayload)))) := by
+    rw [hassoc, List.drop_append_of_le_length (by omega), List.drop_eq_nil_of_le (by omega), List.nil_append]
+  rw [E2E.field, hdrop, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+  exact readBE_writeBE 10 1 (by norm_num)
+
+private theorem respBytes_field24 : E2E.field respBytes 24 4 = 42 := by
+  have hpre : (writeBE 4 respDataID ++ writeBE 4 56 ++ writeBE 6 1 ++ writeBE 10 1).length = 24 := by
+    simp [writeBE_length]
+  have hl24 : (writeBE 4 42).length = 4 := writeBE_length 4 42
+  have hassoc : respBytes = (writeBE 4 respDataID ++ writeBE 4 56 ++ writeBE 6 1 ++ writeBE 10 1) ++
+      (writeBE 4 42 ++ ([3, 0, 0, 0, 0] ++ (List.replicate 7 0 ++ (writeBE 8 respCrcVal ++ respPayload)))) := by
+    simp [respBytes, respFront, List.append_assoc]
+  have hdrop : respBytes.drop 24 = writeBE 4 42 ++ ([3, 0, 0, 0, 0] ++
+      (List.replicate 7 0 ++ (writeBE 8 respCrcVal ++ respPayload))) := by
+    rw [hassoc, List.drop_append_of_le_length (by omega), List.drop_eq_nil_of_le (by omega), List.nil_append]
+  rw [E2E.field, hdrop, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+  exact readBE_writeBE 4 42 (by norm_num)
+
+private theorem respBytes_drop28 :
+    respBytes.drop 28 = [3, 0, 0, 0, 0] ++ List.replicate 7 0 ++ writeBE 8 respCrcVal ++ respPayload := by
+  have hpre : (writeBE 4 respDataID ++ writeBE 4 56 ++ writeBE 6 1 ++ writeBE 10 1 ++ writeBE 4 42).length = 28 := by
+    simp [writeBE_length]
+  have hassoc : respBytes = (writeBE 4 respDataID ++ writeBE 4 56 ++ writeBE 6 1 ++ writeBE 10 1 ++ writeBE 4 42) ++
+      ([3, 0, 0, 0, 0] ++ List.replicate 7 0 ++ writeBE 8 respCrcVal ++ respPayload) := by
+    simp [respBytes, respFront, List.append_assoc]
+  rw [hassoc, ← hpre, List.drop_append_of_le_length (Nat.le_refl _), List.drop_length, List.nil_append]
+
+private theorem respBytes_field28 : E2E.field respBytes 28 1 = 3 := by
+  rw [E2E.field, respBytes_drop28]; decide
+
+private theorem respBytes_field29 : E2E.field respBytes 29 1 = 0 := by
+  rw [E2E.field, show respBytes.drop 29 = (respBytes.drop 28).drop 1 by simp [List.drop_drop],
+    respBytes_drop28]
+  decide
+
+private theorem respBytes_field30 : E2E.field respBytes 30 2 = 0 := by
+  rw [E2E.field, show respBytes.drop 30 = (respBytes.drop 28).drop 2 by simp [List.drop_drop],
+    respBytes_drop28]
+  decide
+
+private theorem respBytes_field32 : E2E.field respBytes 32 1 = 0 := by
+  rw [E2E.field, show respBytes.drop 32 = (respBytes.drop 28).drop 4 by simp [List.drop_drop],
+    respBytes_drop28]
+  decide
+
+private theorem respBytes_field33 : E2E.field respBytes 33 7 = 0 := by
+  rw [E2E.field, show respBytes.drop 33 = (respBytes.drop 28).drop 5 by simp [List.drop_drop],
+    respBytes_drop28]
+  decide
+
+private theorem respBytes_stored : stored .response respBytes = respCrcVal := by
+  have hcrc_lt : respCrcVal < 256 ^ 8 := by
+    have := (crc (respFront ++ respPayload)).isLt
+    change (crc (respFront ++ respPayload)).toNat < 256 ^ 8
+    omega
+  have hl8 : (writeBE 8 respCrcVal).length = 8 := writeBE_length 8 respCrcVal
+  have hslice : (respBytes.drop 40).take 8 = writeBE 8 respCrcVal := by
+    simp [respBytes, List.append_assoc, respFront_len, hl8]
+  simp only [stored, headerSize, E2E.field, hslice]
+  exact readBE_writeBE 8 respCrcVal hcrc_lt
+
+private theorem respBytes_meaningful : meaningful agrRespValid 48 respBytes = respPayload := by
+  have hfront48 : (respFront ++ writeBE 8 respCrcVal).length = 48 := by
+    simp [respFront_len, writeBE_length]
+  have hdrop : respBytes.drop 48 = respPayload := by
+    unfold respBytes
+    rw [← hfront48, List.drop_append_of_le_length (Nat.le_refl _), List.drop_length, List.nil_append]
+  have hoff : offset agrRespValid 48 = 48 := by decide
+  unfold meaningful
+  rw [hoff]
+  change (List.flatMap (fun (s : Span) => (respBytes.drop (48 + s.offset)).take s.size) [⟨0, 8⟩]) = respPayload
+  simp [hdrop, respPayload]
+
+private theorem respBytes_integrity :
+    integrity .response respBytes (meaningful agrRespValid 48 respBytes) true = true := by
+  simp [integrity, headerSize, methodOK, responseTuple, respBytes_len, respBytes_field4,
+    respBytes_field28, respBytes_field29, respBytes_field30, respBytes_field32, respBytes_field33,
+    respBytes_take40, respBytes_meaningful, respBytes_stored, respCrcVal]
+
+/-- Valid 56-byte protected Response Value arrival frame matching `respClientVal`. -/
+def frmRespValid : Frame :=
+  { packet := { bytes := respBytes, sender := respSenderValid, status := some 0,
+                encoding := 61440, present := true },
+    base := 256, capacity := 64, writer := some writer0, generation := 0, initialized := 56,
+    exclusive := true, records := .owned }
+
+def rfRespValid : view.ArrivalFrame :=
+  { rf0 with payload_len := 56#u64, initialized := 56#u64, encoding_id := 61440#u16 }
+
+def respSliceValid : Slice U8 :=
+  Slice.from (respBytes.map fun b => (⟨b⟩ : U8)) (by
+    rw [List.length_map, respBytes_len]
+    simp only [Usize.max, Usize.numBits]
+    rcases System.Platform.numBits_eq with h | h <;> simp [h])
+
+private theorem oct_respSliceValid : oct respSliceValid = respBytes := by
+  simp [oct, respSliceValid, List.map_map, Function.comp_def]
+
+theorem setup_agrRespValid : setup agrRespValid 48 = none := by
+  have hfl : flatten [] 0 agrRespValid.expected.size agrRespValid.expected.layout =
+      some [⟨[], .u8, ⟨0, 8⟩⟩] := by decide
+  have hcomp : completeFor .v1 agrRespValid ⟨ident0, 61440, [⟨0, 8⟩], "e2e-native-v1"⟩
+      [⟨[], .u8, ⟨0, 8⟩⟩] = true := by
+    simp (disch := decide) only [completeFor, readable, positions, List.mergeSort_eq_self,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, agrRespValid, agrTopicValid, agr0, ident0]
+    decide
+  unfold setup setupFor
+  have h1 : supportedHeader 48 = true := by decide
+  have h2 : ¬(agrRespValid.expected ≠ agrRespValid.built ∨ agrRespValid.expected.alignment = 0) := by decide
+  have h3 : ¬((48 = 0 ∧ ¬(0xf000 ≤ agrRespValid.encoding ∧ agrRespValid.encoding ≤ 0xfffe ∨
+      agrRespValid.encoding = 0)) ∨ (48 ≠ 0 ∧ (¬agrRespValid.deployment.valid ∨
+      agrRespValid.deployment.native ≠ some agrRespValid.encoding))) := by decide
+  have h4 : ¬(48 ≠ 0 ∧ extent agrRespValid 48 > Native.NativeProfile.v1.ceiling) := by decide
+  have h5 : eligiblePath agrRespValid 48 = true := by decide
+  have h6 : agrRespValid.expected.structured = true := by decide
+  simp only [h1, h2, h3, h4, h5, h6, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [hfl]
+  simp only [Nat.reduceEqDiff, ↓reduceIte]
+  have hrel : agrRespValid.release = some ⟨ident0, 61440, [⟨0, 8⟩], "e2e-native-v1"⟩ := rfl
+  rw [hrel]
+  simp [hcomp]
+
+theorem verifyReplyWire_respValid :
+    (Native.verifyReplyWire respClientVal agrRespValid frmRespValid.packet).outcome =
+      .ok .responseValue := by
+  have hm : member respClientVal.plan frmRespValid.packet.sender = true := by decide
+  have hsel : selectResponse (extent agrRespValid 48) frmRespValid.packet.bytes = some .value := by
+    unfold selectResponse
+    have hext : extent agrRespValid 48 = 56 := by decide
+    simp [frmRespValid, respBytes_len, hext]
+  have hrow : decide (Branch.value = Branch.value ↔ E2E.field frmRespValid.packet.bytes 29 1 = 0) = true := by
+    simp [frmRespValid, respBytes_field29]
+  have hint : integrity .response frmRespValid.packet.bytes
+      (meaningful agrRespValid 48 frmRespValid.packet.bytes) true = true := respBytes_integrity
+  have hbs : bindSource respClientVal.plan frmRespValid.packet.sender =
+      .bound ⟨respDataID, [respDataID]⟩ := bindSource_respValid
+  have hf0 : E2E.field frmRespValid.packet.bytes 0 4 = respDataID := respBytes_field0
+  have hcl : classifyID ⟨respDataID, [respDataID]⟩ respDataID = none := by simp [classifyID]
+  have hstamp : E2E.stamp frmRespValid.packet.bytes = respClientVal.sent := by
+    simp [E2E.stamp, frmRespValid, respBytes_field8, respBytes_field14, respClientVal]
+  have hecho : Rpc.checkEcho ⟨respClientVal.clientID, respClientVal.sent, frmRespValid.packet.outer⟩
+      frmRespValid.packet.bytes = none := by
+    unfold Rpc.checkEcho
+    have h24 : E2E.field frmRespValid.packet.bytes 24 4 = respClientVal.clientID := by
+      simpa [frmRespValid, respClientVal] using respBytes_field24
+    have h30 : (E2E.field frmRespValid.packet.bytes 30 2 : Int) = frmRespValid.packet.outer := by
+      simp [frmRespValid, respBytes_field30, Rpc.Packet.outer]
+    simp [h24, hstamp, h30]
+  unfold Native.verifyReplyWire
+  simp only [Id.run, Pure.pure]
+  rw [hm]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [hsel]
+  dsimp only
+  rw [hrow]
+  simp only [↓reduceIte]
+  rw [hint]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [hbs]
+  dsimp only
+  rw [hf0, hcl]
+  dsimp only
+  rw [hecho]
+  dsimp only
+  change ({ outcome := Except.ok (match E2E.field frmRespValid.packet.bytes 29 1 with
+    | 0 => Shape.responseValue | 1 => .failed | 2 => .finalControl | _ => .advisoryControl) } : Report).outcome =
+    .ok .responseValue
+  simp only [frmRespValid, respBytes_field29]
+
+theorem setupRespValid_ok :
+    ∃ w, layout.NativeWire.impl.setup setupRespValid = ok (.Ok w) ∧
+      WireOf w respModeValid agrRespValid ∧ w.writer = setupRespValid.writer ∧
+      (∃ rel, agrRespValid.release = some rel ∧
+        SpansShifted (coveredSpansOf w) (offset agrRespValid (header respModeValid) - header respModeValid) rel.spans) ∧
+      declaredSendersOf w = [respDataIdRust] := by
+  obtain ⟨r, hr, h, _⟩ := native_wire_setup_refines .v1 setupRespValid respModeValid agrRespValid setupOfRespValid
+  cases r with
+  | Ok w =>
+    obtain ⟨_, hw, hwr, _, hprot⟩ := h
+    obtain ⟨hsp, hds⟩ := hprot (by decide)
+    exact ⟨w, hr, hw, hwr, hsp, by simpa [setupRespValid, respDeclaredSlice] using hds⟩
+  | Err e =>
+    obtain ⟨issue, hsome, _⟩ := h
+    exact absurd (setup_agrRespValid.symm.trans hsome) (by intro hc; cases hc)
+
+noncomputable def wireRespValid : layout.NativeWire := Classical.choose setupRespValid_ok
+
+theorem wireRespValid_setup :
+    layout.NativeWire.impl.setup setupRespValid = ok (.Ok wireRespValid) :=
+  (Classical.choose_spec setupRespValid_ok).1
+
+theorem wireOfRespValid : WireOf wireRespValid respModeValid agrRespValid :=
+  (Classical.choose_spec setupRespValid_ok).2.1
+
+theorem wireRespValid_writer : wireRespValid.writer = writerReq0 :=
+  (Classical.choose_spec setupRespValid_ok).2.2.1
+
+theorem wireRespValid_senders : declaredSendersOf wireRespValid = [respDataIdRust] :=
+  (Classical.choose_spec setupRespValid_ok).2.2.2.2
+
+theorem wireProtectedOfRespValid : WireProtectedOf wireRespValid respModeValid agrRespValid := by
+  obtain ⟨rel, hrel, hsh⟩ := (Classical.choose_spec setupRespValid_ok).2.2.2.1
+  refine ⟨wireOfRespValid, by decide, rel, hrel, ?_, hsh⟩
+  cases hrel; decide
+
+theorem writerOfRespValid :
+    WriterOf wireRespValid.writer.fingerprint agrRespValid rfRespValid.writer frmRespValid.writer := by
+  rw [wireRespValid_writer]; exact writerOf0
+
+theorem frameOfRespValid : FrameOf rfRespValid frmRespValid :=
+  ⟨rfl, rfl, rfl, rfl, respBytes_len, rfl, rfl, rfl⟩
+
+theorem rangeSafeRespValid : RangeSafe agrRespValid frmRespValid := by
+  refine ⟨?_, ?_⟩ <;> simp [agrRespValid, agrTopicValid, agr0, frmRespValid, u64_max_eq]
+
+private theorem wireRespValid_profile : wireRespValid.route_profile = .Response := by
+  have hp := wireOfRespValid.1
+  cases h : wireRespValid.route_profile <;> simp [h, ProfileOf, respModeValid] at hp ⊢
+
+private theorem wireRespValid_enc : wireRespValid.encoding_raw = 61440#u16 :=
+  (native_wire_setup_protected_private_range setupRespValid wireRespValid (by decide) wireRespValid_setup).2.2.2.1
+
+def respReplyExpVal : up_wire_e2e.response.ReplyExpectation :=
+  { respReplyExp0 with outer_commstatus := { raw := 0#i32 } }
+
+def pendingCallVal : arrival.PendingCall :=
+  { pendingCall0 with reply := respReplyExpVal }
+
+def respScreenVal : arrival.ResponseScreen :=
+  { call := pendingCallVal, observed := pendingCallVal.tenure, response_created := none, response_ttl := none }
+
+def waitRespVal : lease.WaitPolicy :=
+  .Bounded { limit := 100#u64, observed := some 50#u64 } (some { limit := 100#u64, observed := some 50#u64 })
+
+def screenCheckRespValid : arrival.ScreenCheck :=
+  { wait := waitRespVal, sender := some respDataIdRust, response := some respScreenVal }
+
+theorem screenCheckOfRespValid :
+    ScreenCheckOf wireRespValid screenCheckRespValid respModeValid frmRespValid (absWait waitRespVal) none none := by
+  refine ⟨rfl, ?_, ⟨rfl, rfl, rfl, ⟨fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩, rfl, rfl, rfl, by decide⟩, rfl, rfl, rfl⟩
+  simp only [respClientVal, respPlanVal, respRelVal, respSenderValid,
+    frmRespValid, screenCheckRespValid, senderInWire, wireRespValid_senders, List.map_cons,
+    List.map_nil, List.mem_singleton, decide_true]
+  decide
+
+private theorem screen_respValid_ok :
+    layout.NativeWire.impl.screen wireRespValid rfRespValid screenCheckRespValid =
+      ok (.Ok ⟨wireRespValid, rfRespValid, some respDataIdRust, some respReplyExpVal⟩) := by
+  unfold layout.NativeWire.impl.screen
+  rw [wireRespValid_profile]
+  simp only [screenCheckRespValid, respScreenVal, pendingCallVal, pendingCall0,
+    arrival.PendingCall.impl.correlates, wire_is_declared_sender_eq, wireRespValid_senders,
+    List.map_cons, List.map_nil, List.mem_singleton, decide_true, ↓reduceIte, bind_ok,
+    lease.WaitPolicy.impl.wall_reading, waitRespVal,
+    profile.NativeProfile.impl.event_ok,
+    lease.DeadlineBound.impl.is_timely, rfRespValid, rf0, uncurry_apply_pair, wireRespValid_enc]
+  simp
+
+private theorem preflight_respValid :
+    Native.preflight respModeValid agrRespValid frmRespValid = .ok .value := by
+  have hpre : Native.precopy respModeValid agrRespValid frmRespValid = .ok .value := by
+    have hhdr : header respModeValid = 48 := rfl
+    have hst : storageOK agrRespValid frmRespValid = true := by
+      simp [storageOK, frmRespValid, respBytes_len]
+    have hpm : permitted agrRespValid.path agrRespValid frmRespValid = true := by
+      simp [permitted, agrRespValid, agrTopicValid, agr0, ident0, frmRespValid, respBytes_len]
+    have hadm : admittedExtent respModeValid agrRespValid frmRespValid.packet.bytes.length = some .value := by
+      rw [show frmRespValid.packet.bytes.length = 56 from respBytes_len]; decide
+    have hvi : valueIdentity respModeValid agrRespValid frmRespValid = .ok () := by
+      simp [valueIdentity, matchesWriter, judgedAddress, offset, header, respModeValid,
+        agrRespValid, agrTopicValid, agr0, ident0, frmRespValid, writer0, Pure.pure, Except.pure]
+    unfold Native.precopy
+    rw [hhdr, setup_agrRespValid]
+    simp [hst, hpm, hadm, hvi, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  unfold Native.preflight
+  rw [hpre]
+  rfl
+
+private theorem screenedSpec_respValid :
+    ScreenedSpec respModeValid agrRespValid frmRespValid (absWait waitRespVal) none none := by
+  have hcor : (Rpc.correlate respClientVal respTenure0).isSome = true := by decide
+  have hm : member respClientVal.plan frmRespValid.packet.sender = true := by decide
+  have htv : Rpc.timeVerdict respClientVal.deadline
+      ⟨wallReading (absWait waitRespVal), none, none, eventOK respModeValid (absWait waitRespVal)⟩ = .onTime := by
+    decide
+  have hq : Rpc.screen respClientVal.plan frmRespValid.packet.sender
+      (fun _ => eventOK respModeValid (absWait waitRespVal))
+      (fun _ => frmRespValid.packet.present && frmRespValid.packet.encoding == agrRespValid.encoding)
+      (fun _ => ()) = .checked () := by
+    unfold Rpc.screen
+    rw [hm]
+    rfl
+  exact ⟨.inr ⟨respClientVal.plan, _, hq⟩, hcor, hm, htv, rfl, rfl⟩
+
+/-- Concrete non-vacuity witness directly applying `native_lease_issue_protected_response_refines`
+to a screened 56-byte protected Response Value arrival and yielding a live `ProtectedLease`. -/
+noncomputable def arrivalRespScreened : arrival.AdmittedArrival :=
+  { wire := wireRespValid, image := respSliceValid, branch := .Value, lease_key := key0,
+    screened := true, expected_sender := some respDataIdRust, reply := some respReplyExpVal }
+
+theorem native_lease_issue_protected_response_w :
+    ∃ (pl : lease.ProtectedLease) (v : View respModeValid agrRespValid frmRespValid) (l : Lease),
+      lease.NativeLease.impl.issue_protected arrivalRespScreened = ok (.Ok pl) ∧
+      pl.verified.frame_octets = respSliceValid ∧
+      pl.verified.covered_spans.val = coveredSpansOf wireRespValid ∧
+      pl.lease.holder = .Held ∧
+      (Native.verifyReplyWire respClientVal agrRespValid frmRespValid.packet).outcome = .ok .responseValue ∧
+      (Native.borrow respModeValid agrRespValid frmRespValid (absWait waitRespVal)).loan = some (v, l) ∧
+      LeaseOf pl.lease l ∧ l.bytes = respBytes ∧ l.path = agrRespValid.path := by
+  have harr : ArrivalOf arrivalRespScreened respModeValid agrRespValid frmRespValid :=
+    ⟨by decide, wireOfRespValid.2.1, wireOfRespValid.1, by
+      dsimp only [arrivalRespScreened]; rw [oct_respSliceValid]; exact respBytes_len.symm⟩
+  have hcarry : ScreenedCarry wireRespValid (some respDataIdRust) (some respReplyExpVal)
+      respModeValid frmRespValid :=
+    ⟨respDataIdRust, respReplyExpVal, rfl, by simp [wireRespValid_senders], rfl, rfl, rfl, by decide⟩
+  have hnum : ∀ d, arrivalRespScreened.expected_sender = some d →
+      WireNumbersOf wireRespValid d respClientVal.plan frmRespValid.packet.sender := by
+    intro d hd
+    simp only [arrivalRespScreened, Option.some.injEq] at hd
+    subst hd
+    exact ⟨⟨respDataID, [respDataID]⟩, bindSource_respValid, respDataIdRust_val.symm,
+      by simp [wireRespValid_senders, respDataIdRust_val]⟩
+  obtain ⟨r, hr, hres⟩ :=
+    native_lease_issue_protected_response_refines arrivalRespScreened respClientVal respTenure0
+      agrRespValid frmRespValid (absWait waitRespVal) none none
+      wireProtectedOfRespValid harr oct_respSliceValid preflight_respValid rfl
+      screenedSpec_respValid hcarry hnum
+  cases r with
+  | Ok pl =>
+    obtain ⟨hfo, hcs, hheld, hvrw, v, l, hloan, hlof, hlb, hlp⟩ := hres
+    exact ⟨pl, v, l, hr, hfo, hcs, hheld, hvrw, hloan, hlof, by rw [← oct_respSliceValid]; exact hlb, hlp⟩
+  | Err e =>
+    cases e with
+    | NonValueResponse outcome =>
+      obtain ⟨_, hne, hvrw, _⟩ := hres
+      rw [verifyReplyWire_respValid] at hvrw
+      cases outcome <;> simp [outcomeShape] at hvrw
+      exact absurd rfl hne
+    | _ =>
+      obtain ⟨_, _, hvrw, _⟩ := hres
+      rw [verifyReplyWire_respValid] at hvrw
+      cases hvrw
+
+/-- End-to-end protected Response borrowing witness: `screen` -> `preflight` -> `plain_image = none` ->
+`issue_protected = Ok pl`, refining live `Native.verifyReplyWire` and `Native.borrow`. -/
+theorem protected_borrow_response_ok_w :
+    ∃ (sa : arrival.ScreenedArrival) (adm : arrival.AdmittedArrival) (pl : lease.ProtectedLease)
+      (v : View respModeValid agrRespValid frmRespValid) (l : Lease),
+      layout.NativeWire.impl.screen wireRespValid rfRespValid screenCheckRespValid = ok (.Ok sa) ∧
+      arrival.ScreenedArrival.impl.preflight sa respSliceValid = ok (.Ok adm) ∧
+      adm.image = respSliceValid ∧ adm.screened = true ∧
+      arrival.AdmittedArrival.impl.plain_image adm = ok none ∧
+      lease.NativeLease.impl.issue_plain adm = ok (.Err .ProtectedProfile) ∧
+      lease.NativeLease.impl.issue_protected adm = ok (.Ok pl) ∧
+      pl.verified.frame_octets = respSliceValid ∧
+      pl.lease.holder = .Held ∧
+      (Native.verifyReplyWire respClientVal agrRespValid frmRespValid.packet).outcome = .ok .responseValue ∧
+      (Native.borrow respModeValid agrRespValid frmRespValid (absWait waitRespVal)).loan = some (v, l) ∧
+      LeaseOf pl.lease l ∧ l.owner = .held := by
+  obtain ⟨_, hout, hadm⟩ := assessWithAge_of_screened screenedSpec_respValid preflight_respValid
+  change (assessWithAge respModeValid agrRespValid frmRespValid _ _ none none).outcome =
+      (Native.verifyReplyWire respClientVal agrRespValid frmRespValid.packet).outcome at hout
+  rw [verifyReplyWire_respValid] at hout
+  have hlo := borrow_loan_of_ok hout hadm
+  simp only [Shape.value, ↓reduceIte] at hlo
+  obtain ⟨v, l, hloan, _, howner, _⟩ := hlo
+  have hnum : ∀ d, screenCheckRespValid.sender = some d →
+      d.raw.val ∈ (declaredSendersOf wireRespValid).map (·.raw.val) →
+      WireNumbersOf wireRespValid d respClientVal.plan frmRespValid.packet.sender := by
+    intro d hd _
+    simp only [screenCheckRespValid, Option.some.injEq] at hd
+    subst hd
+    exact ⟨⟨respDataID, [respDataID]⟩, bindSource_respValid, respDataIdRust_val.symm,
+      by simp [wireRespValid_senders, respDataIdRust_val]⟩
+  obtain ⟨r_scr, hr_scr, hscr⟩ :=
+    protected_borrow_pipeline_refines wireRespValid rfRespValid screenCheckRespValid respSliceValid
+      respModeValid agrRespValid frmRespValid (absWait waitRespVal) none none
+      wireProtectedOfRespValid setup_agrRespValid frameOfRespValid writerOfRespValid
+      rangeSafeRespValid oct_respSliceValid.symm screenCheckOfRespValid hnum
+  rw [screen_respValid_ok] at hr_scr
+  simp only [ok.injEq] at hr_scr
+  subst hr_scr
+  obtain ⟨r_pre, hr_pre, hpre⟩ := hscr
+  cases r_pre with
+  | Err e =>
+    obtain ⟨why, _, herr, _⟩ := hpre
+    exact absurd (hout.symm.trans herr) (by intro h; cases h)
+  | Ok adm =>
+    obtain ⟨hbytes, hscreened, hplain_none, r_prot, hr_prot, hprot⟩ := hpre
+    have hplain_ref : lease.NativeLease.impl.issue_plain adm = ok (.Err .ProtectedProfile) := by
+      have hp : adm.wire.route_profile ≠ .Plain := by
+        intro hp0
+        rw [admitted_arrival_plain_image_refines, hp0] at hplain_none
+        simp at hplain_none
+      simpa [hscreened] using native_lease_issue_protected adm hp
+    cases r_prot with
+    | Ok pl =>
+      obtain ⟨hfo, hheld, hvrw, v', l', hloan', hlof', _, _⟩ := hprot
+      have hl_eq : l' = l := by
+        change (Native.borrow respModeValid agrRespValid frmRespValid (absWait waitRespVal)).loan = _ at hloan'
+        rw [hloan] at hloan'; cases hloan'; rfl
+      subst l'
+      exact ⟨_, adm, pl, v, l, screen_respValid_ok, hr_pre, hbytes, hscreened, hplain_none,
+        hplain_ref, hr_prot, hfo, hheld, hvrw, hloan, hlof', howner⟩
+    | Err e =>
+      cases e with
+      | NonValueResponse outcome =>
+        obtain ⟨_, hne, hvrw, _⟩ := hprot
+        rw [verifyReplyWire_respValid] at hvrw
+        cases outcome <;> simp [outcomeShape] at hvrw
+        exact absurd rfl hne
+      | _ =>
+        obtain ⟨_, _, hvrw, _⟩ := hprot
+        rw [verifyReplyWire_respValid] at hvrw
+        cases hvrw
+
 /-! ## Derived `Clone` witnesses (`44/44`) -/
 
 theorem data_id_clone_w : type_of% (data_id_clone { raw := 1#u32 }) :=
