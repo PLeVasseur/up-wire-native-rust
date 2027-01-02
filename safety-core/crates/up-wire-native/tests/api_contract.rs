@@ -217,32 +217,51 @@ fn debug_reveals_only_the_length_of_a_payload() -> Result<(), Box<dyn Error>> {
         admitted: AdmittedArrival<'a, 'i>,
     }
     let wire = wire_for(NativeProfile::Plain, 48, 8, None, &[])?;
-    let first = Aligned([0xb7u8; 48]);
-    let second = Aligned([0xc9u8; 48]);
-    let left_frame = frame_for(&first.0, 48, 8, 0)?;
-    let right_frame = frame_for(&second.0, 48, 8, 0)?;
-    let left = Envelope {
-        staged: StagingBuffer::stage(&first.0),
-        admitted: preflight_borrows_wire_and_image(&wire, &left_frame, &first.0)?,
+    let mut buf = Aligned([0xb7u8; 48]);
+    let base_addr = buf.0.as_ptr().addr();
+    let left_frame = frame_for(&buf.0, 48, 8, 0)?;
+
+    let (left_staged, left_compact, left_pretty, left_admitted_dbg) = {
+        let left = Envelope {
+            staged: StagingBuffer::stage(&buf.0),
+            admitted: preflight_borrows_wire_and_image(&wire, &left_frame, &buf.0)?,
+        };
+        let compact = format!("{left:?}");
+        let pretty = format!("{left:#?}");
+        let admitted_dbg = format!("{:?}", left.admitted);
+        let plain_slice = plain_image_outlives_the_evidence(left.admitted).ok_or("plain image")?;
+        assert!(core::ptr::eq(plain_slice, buf.0.as_slice()));
+        (left.staged, compact, pretty, admitted_dbg)
     };
-    let right = Envelope {
-        staged: StagingBuffer::stage(&second.0),
-        admitted: preflight_borrows_wire_and_image(&wire, &right_frame, &second.0)?,
+
+    // Overwrite only the payload octets in place so the buffer address and frame metadata stay
+    // identical; any payload leakage in Debug output breaks equality without depending on ASLR
+    // stack-address digits.
+    buf.0.fill(0xc9u8);
+    assert_eq!(buf.0.as_ptr().addr(), base_addr);
+    let right_frame = frame_for(&buf.0, 48, 8, 0)?;
+    assert_eq!(left_frame, right_frame);
+
+    let (right_staged, right_compact, right_pretty, right_admitted_dbg) = {
+        let right = Envelope {
+            staged: StagingBuffer::stage(&buf.0),
+            admitted: preflight_borrows_wire_and_image(&wire, &right_frame, &buf.0)?,
+        };
+        let compact = format!("{right:?}");
+        let pretty = format!("{right:#?}");
+        let admitted_dbg = format!("{:?}", right.admitted);
+        (right.staged, compact, pretty, admitted_dbg)
     };
-    assert!(left.staged.is_some());
-    assert!(left.staged != right.staged);
-    assert_same_debug(&left.staged, &right.staged);
-    // `left.admitted` and `right.admitted` live at distinct addresses, so check that neither
-    // Debug rendering contains payload byte values (`0xb7` = 183, `0xc9` = 201) and both report
-    // `image_len: 48`.
-    let dbg_left = format!("{:?}", left.admitted);
-    let dbg_right = format!("{:?}", right.admitted);
-    assert!(dbg_left.contains("image_len: 48"));
-    assert!(dbg_right.contains("image_len: 48"));
-    assert!(!dbg_left.contains("183"));
-    assert!(!dbg_right.contains("201"));
-    let plain_slice = plain_image_outlives_the_evidence(left.admitted).ok_or("plain image")?;
-    assert!(core::ptr::eq(plain_slice, first.0.as_slice()));
+
+    assert!(left_staged.is_some());
+    assert!(left_staged != right_staged);
+    assert_same_debug(&left_staged, &right_staged);
+    assert!(left_admitted_dbg.starts_with("AdmittedArrival {"));
+    assert!(left_admitted_dbg.contains("image_len: 48"));
+    assert!(right_admitted_dbg.contains("image_len: 48"));
+    assert!(left_admitted_dbg == right_admitted_dbg);
+    assert!(left_compact == right_compact);
+    assert!(left_pretty == right_pretty);
     Ok(())
 }
 
