@@ -4335,6 +4335,28 @@ pub fn verify_live_oracle_negative_controls(oracle_bin: &Path) -> Result<usize, 
     Ok(report.divergences.len())
 }
 
+/// Parse a DRT `--seed` argument in decimal or `0x`/`0X`-prefixed hexadecimal.
+///
+/// # Errors
+///
+/// Returns a diagnostic string if `raw` is not a valid `u64` in decimal or `0x`/`0X` hex.
+pub fn parse_seed(raw: &str) -> Result<u64, String> {
+    let trimmed = raw.trim();
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        if hex.is_empty() || hex.starts_with('+') || hex.starts_with('-') {
+            return Err(format!("invalid --seed hex value '{raw}'"));
+        }
+        u64::from_str_radix(hex, 16).map_err(|e| format!("invalid --seed hex value '{raw}': {e}"))
+    } else {
+        trimmed
+            .parse::<u64>()
+            .map_err(|e| format!("invalid --seed value '{raw}': {e}"))
+    }
+}
+
 /// Resolve the default path to the compiled Lean oracle binary (`proofs/.lake/build/bin/up-wire-native-drt`).
 #[must_use]
 pub fn default_oracle_path() -> PathBuf {
@@ -4376,4 +4398,40 @@ pub fn run_full_drt(oracle_bin: &Path, seed: u64) -> Result<(DrtReport, usize), 
     }
     let live_neg = verify_live_oracle_negative_controls(oracle_bin)?;
     Ok((report, live_neg))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DEFAULT_SEED, parse_seed};
+
+    #[test]
+    fn parse_seed_accepts_decimal_and_hex() {
+        assert_eq!(parse_seed("0"), Ok(0));
+        assert_eq!(parse_seed("42"), Ok(42));
+        assert_eq!(parse_seed(&u64::MAX.to_string()), Ok(u64::MAX));
+        assert_eq!(
+            parse_seed(&format!("0x{DEFAULT_SEED:016x}")),
+            Ok(DEFAULT_SEED)
+        );
+        assert_eq!(
+            parse_seed(&format!("0X{DEFAULT_SEED:016X}")),
+            Ok(DEFAULT_SEED)
+        );
+        assert_eq!(parse_seed("0x0"), Ok(0));
+        assert_eq!(parse_seed("0Xffffffffffffffff"), Ok(u64::MAX));
+        assert_eq!(parse_seed("  0x1a2B  "), Ok(0x1a2b));
+    }
+
+    #[test]
+    fn parse_seed_rejects_malformed_and_overflow() {
+        assert!(parse_seed("").is_err());
+        assert!(parse_seed("0x").is_err());
+        assert!(parse_seed("0X").is_err());
+        assert!(parse_seed("0x+1").is_err());
+        assert!(parse_seed("0x-1").is_err());
+        assert!(parse_seed("0x10000000000000000").is_err());
+        assert!(parse_seed("0xzz").is_err());
+        assert!(parse_seed("-1").is_err());
+        assert!(parse_seed("not_a_seed").is_err());
+    }
 }
