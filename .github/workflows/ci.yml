@@ -261,29 +261,17 @@ jobs:
           path: base
           persist-credentials: false
 
-      # Cache elan toolchains, Aeneas backend, and fetched Lake packages only;
-      # omit .lake/build so stale .olean files never leak.
+      # Cache elan toolchains and Aeneas backend early; defer restoring
+      # repo/proofs/.lake/packages until after any PR-base .lake tree has been
+      # pruned so two Mathlib package trees never coexist on the 14 GB SSD.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.elan
             aeneas
-            repo/proofs/.lake/packages
           key: >-
-            lean-native-${{ runner.os }}-${{ runner.arch }}-nightly-2026.12.21-6aaefc2-${{
-            hashFiles('repo/proofs/lean-toolchain', 'repo/proofs/lakefile.toml',
-            'repo/proofs/lake-manifest.json', 'repo/proofs/SPEC_PIN.json',
-            'tools/UpLeanCheck/lean-toolchain') }}
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name == 'pull_request'
-        with:
-          path: |
-            base/proofs/.lake/packages
-          key: >-
-            lean-native-base-${{ runner.os }}-${{ runner.arch }}-nightly-2026.12.21-6aaefc2-${{
-            hashFiles('base/proofs/lean-toolchain', 'base/proofs/lakefile.toml',
-            'base/proofs/lake-manifest.json', 'base/proofs/SPEC_PIN.json') }}
+            lean-native-toolchain-${{ runner.os }}-${{ runner.arch }}-nightly-2026.12.21-6aaefc2-${{
+            hashFiles('repo/proofs/lean-toolchain', 'tools/UpLeanCheck/lean-toolchain') }}
 
       - name: Install elan, Lean toolchains, and pinned Aeneas backend
         env:
@@ -345,15 +333,40 @@ jobs:
             tar -xzf "$tmp/aeneas.tgz" -C aeneas --no-same-owner --no-same-permissions
           fi
 
-      - name: Validate comparator configs (definition_names == [])
+      - name: Validate comparator configs (empty defs, monotonic theorems, non-expanding axioms)
         env:
           EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
-          jq -e '.definition_names == []' repo/proofs/comparator.json >/dev/null
+          if ! jq -e '.definition_names == [] and (.theorem_names | type == "array" and length > 0) and (.permitted_axioms | type == "array")' \
+            repo/proofs/comparator.json >/dev/null; then
+            echo "::error::repo/proofs/comparator.json must declare empty definition_names, non-empty theorem_names, and array permitted_axioms"
+            exit 1
+          fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            jq -e '.definition_names == []' base/proofs/comparator.json >/dev/null
+            if ! jq -e '.definition_names == [] and (.theorem_names | type == "array" and length > 0) and (.permitted_axioms | type == "array")' \
+              base/proofs/comparator.json >/dev/null; then
+              echo "::error::base/proofs/comparator.json must declare empty definition_names, non-empty theorem_names, and array permitted_axioms"
+              exit 1
+            fi
+            if ! jq -e --slurpfile b base/proofs/comparator.json \
+              '($b[0].theorem_names - .theorem_names) == [] and (.permitted_axioms - $b[0].permitted_axioms) == []' \
+              repo/proofs/comparator.json >/dev/null; then
+              dropped="$(jq -r --slurpfile b base/proofs/comparator.json \
+                '($b[0].theorem_names - .theorem_names) | map(tostring) | unique | join(", ")' \
+                repo/proofs/comparator.json)"
+              added_axioms="$(jq -r --slurpfile b base/proofs/comparator.json \
+                '(.permitted_axioms - $b[0].permitted_axioms) | map(tostring) | unique | join(", ")' \
+                repo/proofs/comparator.json)"
+              if [ -n "$dropped" ]; then
+                echo "::error::repo/proofs/comparator.json dropped PR-base theorem_names: ${dropped}"
+              fi
+              if [ -n "$added_axioms" ]; then
+                echo "::error::repo/proofs/comparator.json expanded permitted_axioms beyond PR base: ${added_axioms}"
+              fi
+              exit 1
+            fi
           fi
 
       - name: Fetch PR-base Lake cache and verify base SPEC_PIN.json
@@ -398,7 +411,7 @@ jobs:
               lake -f lakefile.toml --no-cache --wfail build UpWireNativeContract
           )
 
-      - name: Export PR-base frozen comparator challenge (before candidate build)
+      - name: Export PR-base frozen comparator challenge and prune base Lake cache
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
@@ -430,10 +443,26 @@ jobs:
             echo "::error::base/proofs/comparator.json declares zero theorem_names"
             exit 1
           fi
-          mkdir -p "${RUNNER_TEMP}/frozen-base"
+          frozen_dir="${RUNNER_TEMP}/frozen-base"
+          rm -rf -- "$frozen_dir"
+          mkdir -p "$frozen_dir"
           LEAN_ABORT_ON_PANIC=1 LEAN_PATH="$base_export_lean_path" "$base_leanexport" UpWireNativeContract -- \
             "${comparator_builtins[@]}" "${base_axioms[@]}" "${base_thms[@]}" \
-            >"${RUNNER_TEMP}/frozen-base/challenge.ndjson"
+            >"${frozen_dir}/base-challenge.ndjson"
+          cp -- base/proofs/comparator.json "${frozen_dir}/base-comparator.json"
+          chmod 0444 "${frozen_dir}/base-challenge.ndjson" "${frozen_dir}/base-comparator.json"
+          rm -rf -- base/proofs/.lake
+
+      # Cache fetched candidate Lake packages only after base/proofs/.lake is pruned;
+      # omit .lake/build so stale .olean files never leak.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            repo/proofs/.lake/packages
+          key: >-
+            lean-native-pkgs-${{ runner.os }}-${{ runner.arch }}-nightly-2026.12.21-6aaefc2-${{
+            hashFiles('repo/proofs/lean-toolchain', 'repo/proofs/lakefile.toml',
+            'repo/proofs/lake-manifest.json', 'repo/proofs/SPEC_PIN.json') }}
 
       - name: Build candidate proofs, run up-lean-check, Nanoda replay, and paranoid 6-kernel check
         shell: bash
@@ -580,12 +609,17 @@ jobs:
             String.ofList Char.ofNat List eagerReduce Nat String String.mk Char
             optParam autoParam semiOutParam outParam
           )
-          mapfile -t base_thms < <(jq -r '.theorem_names[]' base/proofs/comparator.json)
-          mapfile -t base_axioms < <(jq -r '.permitted_axioms[]' base/proofs/comparator.json)
-          base_config="$(cd base/proofs && pwd)/comparator.json"
-          base_challenge="${RUNNER_TEMP}/frozen-base/challenge.ndjson"
-          if [ ! -s "$base_challenge" ]; then
-            echo "::error::Missing PR-base frozen challenge export at ${base_challenge}"
+          frozen_dir="${RUNNER_TEMP}/frozen-base"
+          base_config="${frozen_dir}/base-comparator.json"
+          base_challenge="${frozen_dir}/base-challenge.ndjson"
+          if [ ! -s "$base_config" ] || [ ! -s "$base_challenge" ]; then
+            echo "::error::Missing PR-base frozen comparator artifacts in ${frozen_dir}"
+            exit 1
+          fi
+          mapfile -t base_thms < <(jq -r '.theorem_names[]' "$base_config")
+          mapfile -t base_axioms < <(jq -r '.permitted_axioms[]' "$base_config")
+          if [ "${#base_thms[@]}" -eq 0 ]; then
+            echo "::error::Frozen PR-base comparator config declares zero theorem_names"
             exit 1
           fi
 
@@ -594,7 +628,7 @@ jobs:
             >"$tmp/candidate-solution.ndjson"
 
           (
-            cd base/proofs
+            cd repo/proofs
             env -u MIMALLOC_PURGE_DELAY -u LEAN_CC -u LEAN_AR -u LEAN_SYSROOT \
               -u LAKE_OVERRIDE_LEAN -u LEAN \
               lake -f lakefile.toml comparator --config "$base_config" \
@@ -602,7 +636,7 @@ jobs:
                 --solution-from-export "$tmp/candidate-solution.ndjson" \
                 --paranoid --inadvisably-no-sandbox
           )
-          rm -rf -- "${RUNNER_TEMP}/frozen-base"
+          rm -rf -- "$frozen_dir"
 
       - name: Run candidate-vs-own-contract comparator (new theorems and non-PR events)
         env:
