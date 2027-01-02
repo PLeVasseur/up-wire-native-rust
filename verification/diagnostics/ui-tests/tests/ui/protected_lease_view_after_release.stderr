@@ -1,0 +1,59 @@
+error[E0505]: cannot move out of `lease` because it is borrowed
+ --> tests/ui/protected_lease_view_after_release.rs:6:21
+  |
+4 | fn span_used_after_immediate_release(lease: ProtectedLease<'_, '_>) {
+  |                                      ----- binding `lease` declared here
+5 |     let view = lease.span(0);
+  |                ----- borrow of `lease` occurs here
+6 |     let _released = lease.release(ReturnTiming::Immediate);
+  |                     ^^^^^ move out of `lease` occurs here
+7 |     let _ = view.map(|bytes| bytes.len());
+  |             ---- borrow later used here
+
+error[E0505]: cannot move out of `lease` because it is borrowed
+  --> tests/ui/protected_lease_view_after_release.rs:12:21
+   |
+10 | fn span_used_after_deferred_release(lease: ProtectedLease<'_, '_>) {
+   |                                     ----- binding `lease` declared here
+11 |     let view = lease.span(0);
+   |                ----- borrow of `lease` occurs here
+12 |     let _released = lease.release(ReturnTiming::Later);
+   |                     ^^^^^ move out of `lease` occurs here
+13 |     let _ = view.map(|bytes| bytes.len());
+   |             ---- borrow later used here
+
+error[E0505]: cannot move out of `lease` because it is borrowed
+  --> tests/ui/protected_lease_view_after_release.rs:18:21
+   |
+16 | fn verified_used_after_immediate_release(lease: ProtectedLease<'_, '_>) {
+   |                                          ----- binding `lease` declared here
+17 |     let verified = lease.verified();
+   |                    ----- borrow of `lease` occurs here
+18 |     let _released = lease.release(ReturnTiming::Immediate);
+   |                     ^^^^^ move out of `lease` occurs here
+19 |     let _ = verified.span(0).map(|bytes| bytes.len());
+   |             -------- borrow later used here
+
+error[E0505]: cannot move out of `lease` because it is borrowed
+  --> tests/ui/protected_lease_view_after_release.rs:24:21
+   |
+22 | fn verified_used_after_deferred_release(lease: ProtectedLease<'_, '_>) {
+   |                                         ----- binding `lease` declared here
+23 |     let verified = lease.verified();
+   |                    ----- borrow of `lease` occurs here
+24 |     let _released = lease.release(ReturnTiming::Later);
+   |                     ^^^^^ move out of `lease` occurs here
+25 |     let _ = verified.data_id();
+   |             -------- borrow later used here
+
+error[E0505]: cannot move out of `lease` because it is borrowed
+  --> tests/ui/protected_lease_view_after_release.rs:30:21
+   |
+28 | fn verified_span_used_after_deferred_release(lease: ProtectedLease<'_, '_>) {
+   |                                              ----- binding `lease` declared here
+29 |     let view = lease.verified().span(0);
+   |                ----- borrow of `lease` occurs here
+30 |     let _released = lease.release(ReturnTiming::Later);
+   |                     ^^^^^ move out of `lease` occurs here
+31 |     let _ = view.map(|bytes| bytes.len());
+   |             ---- borrow later used here

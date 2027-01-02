@@ -677,7 +677,7 @@ inductive lease.ReturnTiming where
 | Later : lease.ReturnTiming
 
 /-- [up_wire_native::lease::NativeLease]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 480:0-485:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 491:0-496:1
     Visibility: public -/
 structure lease.NativeLease where
   lease_key : lease.StorageKey
@@ -686,14 +686,14 @@ structure lease.NativeLease where
   header_bytes : Std.U32
 
 /-- [up_wire_native::lease::ProtectedLease]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 369:0-372:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 379:0-382:1
     Visibility: public -/
 structure lease.ProtectedLease where
   lease : lease.NativeLease
   verified : up_wire_e2e.profile1.VerifiedSpans
 
 /-- [up_wire_native::lease::TransmitPath]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 671:0-685:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 682:0-696:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.TransmitPath where
@@ -706,7 +706,7 @@ inductive lease.TransmitPath where
   lease.TransmitPath
 
 /-- [up_wire_native::lease::TransmitError]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 717:0-728:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 728:0-739:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.TransmitError where
@@ -717,7 +717,7 @@ inductive lease.TransmitError where
 | ResponseHeader : lease.TransmitError
 
 /-- [up_wire_native::lease::TransmitState]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 755:0-781:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 766:0-792:1
     Visibility: public -/
 @[discriminant isize]
 inductive lease.TransmitState where
@@ -732,7 +732,7 @@ inductive lease.TransmitState where
 | Returned : lease.TransmitState
 
 /-- [up_wire_native::lease::StagingBuffer]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 912:0-914:1
+    Source: 'crates/up-wire-native/src/lease.rs', lines 923:0-925:1
     Visibility: public -/
 structure lease.StagingBuffer where
   header_image : Array Std.U8 48#usize

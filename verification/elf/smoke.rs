@@ -868,18 +868,13 @@ fn protected_leases_topic_request_response_and_mutation(check: &mut dyn FnMut(&'
             );
             return;
         };
-        let baseline_verified = lease.verified();
-        check(
-            "protected_leases_topic_request_response_and_mutation",
-            lease.owner() == ReturnStatus::Held
-                && lease.span(0) == Some(&b"ALPHA_01"[..])
-                && lease.span(1) == Some(&b"OMEGA_99"[..])
-                && lease.span(2).is_none()
-                && lease.release(ReturnTiming::Immediate).owner() == ReturnStatus::Returned,
-        );
+        let live_ok = lease.owner() == ReturnStatus::Held
+            && lease.span(0) == Some(&b"ALPHA_01"[..])
+            && lease.span(1) == Some(&b"OMEGA_99"[..])
+            && lease.span(2).is_none();
 
         // Mutating alignment gap [hdr_len..64), internal pad [72..80), and tail pad [88..96)
-        // still passes CRC and yields equal VerifiedSpans.
+        // still passes CRC and yields equal VerifiedSpans while both leases remain live.
         let mut padded = Aligned(buf.0);
         for idx in hdr_len..64 {
             padded.0[idx] ^= 0xff;
@@ -893,8 +888,16 @@ fn protected_leases_topic_request_response_and_mutation(check: &mut dyn FnMut(&'
         let pad_ok = frame_at(&padded.0, 96, 64, 0xf001, Some(default_writer()))
             .and_then(|pf| wire.screen(&pf, &gate).ok()?.preflight(&padded.0).ok())
             .and_then(|pa| NativeLease::issue_protected(pa).ok())
-            .map(|pl| pl.verified() == baseline_verified)
+            .map(|pl| {
+                let same = pl.verified() == lease.verified();
+                let _ = pl.release(ReturnTiming::Immediate);
+                same
+            })
             .unwrap_or(false);
+        check(
+            "protected_leases_topic_request_response_and_mutation",
+            live_ok && lease.release(ReturnTiming::Immediate).owner() == ReturnStatus::Returned,
+        );
         check(
             "protected_leases_topic_request_response_and_mutation",
             pad_ok,

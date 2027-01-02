@@ -701,14 +701,10 @@ fn protected_lease_full_pipeline_alignment_gap_and_mutation_matrix() -> TestResu
         assert_eq!(lease.span(0), Some(&b"ALPHA_01"[..]));
         assert_eq!(lease.span(1), Some(&b"OMEGA_99"[..]));
         assert_eq!(lease.span(2), None);
-        let baseline_verified = lease.verified();
-        assert_eq!(
-            lease.release(ReturnTiming::Later).owner(),
-            ReturnStatus::Deferred
-        );
 
         // 2. Mutating ANY byte in alignment gap [hdr_len..64), internal pad [72..80), or tail
-        //    pad [88..96) STILL passes CRC and equals baseline VerifiedSpans!
+        //    pad [88..96) STILL passes CRC and equals baseline VerifiedSpans while both leases
+        //    remain live.
         let mut padded = Aligned(buf.0);
         for idx in (hdr_len..64).chain(72..80).chain(88..96) {
             padded.0[idx] ^= 0xff;
@@ -716,7 +712,11 @@ fn protected_lease_full_pipeline_alignment_gap_and_mutation_matrix() -> TestResu
         let pad_frame = frame_at(&padded.0, 96, 64, 0xf001, Some(default_writer()))?;
         let pad_adm = wire.screen(&pad_frame, &check)?.preflight(&padded.0)?;
         let pad_lease = NativeLease::issue_protected(pad_adm)?;
-        assert_eq!(pad_lease.verified(), baseline_verified);
+        assert_eq!(pad_lease.verified(), lease.verified());
+        assert_eq!(
+            lease.release(ReturnTiming::Later).owner(),
+            ReturnStatus::Deferred
+        );
         let _ = pad_lease.release(ReturnTiming::Immediate);
 
         // 3. Mutating ANY byte in covered spans [64..72) or [80..88) fails CRC (Corrupt)!

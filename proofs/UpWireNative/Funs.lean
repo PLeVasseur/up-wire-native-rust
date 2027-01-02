@@ -4368,63 +4368,63 @@ def lease.BorrowError.Insts.CoreMarkerCopy : core.marker.Copy lease.BorrowError
 }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::key]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 644:4-646:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 655:4-657:5
     Visibility: public -/
 def lease.NativeLease.impl.key
   (self : lease.NativeLease) : Result lease.StorageKey := do
   ok self.lease_key
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::key]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 377:4-379:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 387:4-389:5
     Visibility: public -/
 def lease.ProtectedLease.impl.key
   (self : lease.ProtectedLease) : Result lease.StorageKey := do
   lease.NativeLease.impl.key self.lease
 
 /-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::owner]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 650:4-652:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 661:4-663:5
     Visibility: public -/
 def lease.NativeLease.impl.owner
   (self : lease.NativeLease) : Result lease.ReturnStatus := do
   ok self.holder
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::owner]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 383:4-385:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 393:4-395:5
     Visibility: public -/
 def lease.ProtectedLease.impl.owner
   (self : lease.ProtectedLease) : Result lease.ReturnStatus := do
   lease.NativeLease.impl.owner self.lease
 
 /-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::layout]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 656:4-658:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 667:4-669:5
     Visibility: public -/
 def lease.NativeLease.impl.layout
   (self : lease.NativeLease) : Result layout.NativeLayout := do
   ok self.agreed_layout
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::layout]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 389:4-391:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 399:4-401:5
     Visibility: public -/
 def lease.ProtectedLease.impl.layout
   (self : lease.ProtectedLease) : Result layout.NativeLayout := do
   lease.NativeLease.impl.layout self.lease
 
 /-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::header_len]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 662:4-664:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 673:4-675:5
     Visibility: public -/
 def lease.NativeLease.impl.header_len
   (self : lease.NativeLease) : Result Std.U32 := do
   ok self.header_bytes
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::header_len]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 395:4-397:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 405:4-407:5
     Visibility: public -/
 def lease.ProtectedLease.impl.header_len
   (self : lease.ProtectedLease) : Result Std.U32 := do
   lease.NativeLease.impl.header_len self.lease
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::verified]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 401:4-403:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 412:4-414:5
     Visibility: public -/
 def lease.ProtectedLease.impl.verified
   (self : lease.ProtectedLease) :
@@ -4433,28 +4433,28 @@ def lease.ProtectedLease.impl.verified
   ok self.verified
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::data_id]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 406:4-408:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 417:4-419:5
     Visibility: public -/
 def lease.ProtectedLease.impl.data_id
   (self : lease.ProtectedLease) : Result up_wire_e2e.data_id.DataId := do
   up_wire_e2e.profile1.VerifiedSpans.impl.data_id self.verified
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::stamp]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 411:4-413:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 422:4-424:5
     Visibility: public -/
 def lease.ProtectedLease.impl.stamp
   (self : lease.ProtectedLease) : Result up_wire_e2e.stamp.SequenceStamp := do
   up_wire_e2e.profile1.VerifiedSpans.impl.stamp self.verified
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::span_count]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 417:4-419:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 428:4-430:5
     Visibility: public -/
 def lease.ProtectedLease.impl.span_count
   (self : lease.ProtectedLease) : Result Std.Usize := do
   up_wire_e2e.profile1.VerifiedSpans.impl.span_count self.verified
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::span]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 426:4-428:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 437:4-439:5
     Visibility: public -/
 def lease.ProtectedLease.impl.span
   (self : lease.ProtectedLease) (index : Std.Usize) :
@@ -4463,7 +4463,7 @@ def lease.ProtectedLease.impl.span
   up_wire_e2e.profile1.VerifiedSpans.impl.span self.verified index
 
 /-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::release]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 633:4-640:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 644:4-651:5
     Visibility: public -/
 def lease.NativeLease.impl.release
   (self : lease.NativeLease) (timing : lease.ReturnTiming) :
@@ -4473,7 +4473,7 @@ def lease.NativeLease.impl.release
   ok { self with holder := rs }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::ProtectedLease<'a, 'i>}::release]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 434:4-436:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 445:4-447:5
     Visibility: public -/
 def lease.ProtectedLease.impl.release
   (self : lease.ProtectedLease) (timing : lease.ReturnTiming) :
@@ -4482,7 +4482,7 @@ def lease.ProtectedLease.impl.release
   lease.NativeLease.impl.release self.lease timing
 
 /-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::issue_plain]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 505:4-520:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 516:4-531:5
     Visibility: public -/
 def lease.NativeLease.impl.issue_plain
   (admitted : arrival.AdmittedArrival) :
@@ -4511,7 +4511,7 @@ def lease.NativeLease.impl.issue_plain
   else ok (core.result.Result.Err lease.BorrowError.Unscreened)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::NativeLease}::issue_protected]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 547:4-628:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 558:4-639:5
     Visibility: public -/
 def lease.NativeLease.impl.issue_protected
   (admitted : arrival.AdmittedArrival) :
@@ -4676,14 +4676,14 @@ def lease.NativeLease.impl.issue_protected
   else ok (core.result.Result.Err lease.BorrowError.Unscreened)
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitPath}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 669:15-669:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 680:15-680:20
     Visibility: public -/
 def lease.TransmitPath.Insts.CoreCloneClone.clone
   (self : lease.TransmitPath) : Result lease.TransmitPath := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitPath}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 669:15-669:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 680:15-680:20 -/
 @[reducible]
 def lease.TransmitPath.Insts.CoreCloneClone : core.clone.Clone
   lease.TransmitPath := {
@@ -4691,7 +4691,7 @@ def lease.TransmitPath.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::TransmitPath}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 669:9-669:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 680:9-680:13 -/
 @[reducible]
 def lease.TransmitPath.Insts.CoreMarkerCopy : core.marker.Copy
   lease.TransmitPath := {
@@ -4699,7 +4699,7 @@ def lease.TransmitPath.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitPath}::forwards_cleanly]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 688:4-693:5 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 699:4-704:5 -/
 def lease.TransmitPath.impl.forwards_cleanly
   (address : Std.U64) (alignment : Std.U64)
   (mechanism : copy_plan.CopyMechanism) :
@@ -4720,7 +4720,7 @@ def lease.TransmitPath.impl.forwards_cleanly
   else ok false
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitPath}::forwarding_ok]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 698:4-710:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 709:4-721:5
     Visibility: public -/
 def lease.TransmitPath.impl.forwarding_ok
   (self : lease.TransmitPath) (agreed : layout.NativeLayout)
@@ -4744,14 +4744,14 @@ def lease.TransmitPath.impl.forwarding_ok
     else ok false
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitError}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 715:15-715:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 726:15-726:20
     Visibility: public -/
 def lease.TransmitError.Insts.CoreCloneClone.clone
   (self : lease.TransmitError) : Result lease.TransmitError := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitError}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 715:15-715:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 726:15-726:20 -/
 @[reducible]
 def lease.TransmitError.Insts.CoreCloneClone : core.clone.Clone
   lease.TransmitError := {
@@ -4759,7 +4759,7 @@ def lease.TransmitError.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::TransmitError}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 715:9-715:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 726:9-726:13 -/
 @[reducible]
 def lease.TransmitError.Insts.CoreMarkerCopy : core.marker.Copy
   lease.TransmitError := {
@@ -4767,14 +4767,14 @@ def lease.TransmitError.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitState}::clone]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 753:15-753:20
+    Source: 'crates/up-wire-native/src/lease.rs', lines 764:15-764:20
     Visibility: public -/
 def lease.TransmitState.Insts.CoreCloneClone.clone
   (self : lease.TransmitState) : Result lease.TransmitState := do
   ok self
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::clone::Clone for up_wire_native::lease::TransmitState}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 753:15-753:20 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 764:15-764:20 -/
 @[reducible]
 def lease.TransmitState.Insts.CoreCloneClone : core.clone.Clone
   lease.TransmitState := {
@@ -4782,7 +4782,7 @@ def lease.TransmitState.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [up_wire_native::lease::{impl core::marker::Copy for up_wire_native::lease::TransmitState}]
-    Source: 'crates/up-wire-native/src/lease.rs', lines 753:9-753:13 -/
+    Source: 'crates/up-wire-native/src/lease.rs', lines 764:9-764:13 -/
 @[reducible]
 def lease.TransmitState.Insts.CoreMarkerCopy : core.marker.Copy
   lease.TransmitState := {
@@ -4790,7 +4790,7 @@ def lease.TransmitState.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitState}::grant]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 790:4-805:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 801:4-816:5
     Visibility: public -/
 def lease.TransmitState.impl.grant
   (self : lease.TransmitState) (wire : layout.NativeWire)
@@ -4930,7 +4930,7 @@ def profile.response_method_ok (frame : Slice Std.U8) : Result Bool := do
               else ok false
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitState}::write_once]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 815:4-854:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 826:4-865:5
     Visibility: public -/
 def lease.TransmitState.impl.write_once
   (self : lease.TransmitState) (wire : layout.NativeWire)
@@ -5002,7 +5002,7 @@ def lease.TransmitState.impl.write_once
     ok (core.result.Result.Err lease.TransmitError.WrongPhase)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitState}::transmit]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 863:4-882:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 874:4-893:5
     Visibility: public -/
 def lease.TransmitState.impl.transmit
   (self : lease.TransmitState) :
@@ -5031,7 +5031,7 @@ def lease.TransmitState.impl.transmit
     ok (core.result.Result.Err lease.TransmitError.WrongPhase)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::TransmitState}::abandon]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 889:4-896:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 900:4-907:5
     Visibility: public -/
 def lease.TransmitState.impl.abandon
   (self : lease.TransmitState) :
@@ -5050,7 +5050,7 @@ def lease.TransmitState.impl.abandon
     ok (core.result.Result.Err lease.TransmitError.WrongPhase)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StagingBuffer}::stage]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 921:4-928:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 932:4-939:5
     Visibility: public -/
 def lease.StagingBuffer.impl.stage
   (source : Slice Std.U8) : Result (Option lease.StagingBuffer) := do
@@ -5065,14 +5065,14 @@ def lease.StagingBuffer.impl.stage
     ok (some { header_image := header_image1 })
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StagingBuffer}::image]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 932:4-934:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 943:4-945:5
     Visibility: public -/
 def lease.StagingBuffer.impl.image
   (self : lease.StagingBuffer) : Result (Slice Std.U8) := do
   ok (Array.to_slice self.header_image)
 
 /-- [up_wire_native::lease::{up_wire_native::lease::StagingBuffer}::select_branch]:
-    Source: 'crates/up-wire-native/src/lease.rs', lines 938:4-944:5
+    Source: 'crates/up-wire-native/src/lease.rs', lines 949:4-955:5
     Visibility: public -/
 def lease.StagingBuffer.impl.select_branch
   (self : lease.StagingBuffer) : Result profile.AccessBranch := do

@@ -354,15 +354,25 @@ impl core::error::Error for BorrowError {}
 /// framing, method-field, numerical Data-ID, and (on `Response`) response-row and echo
 /// verification succeed.
 ///
-/// Exposes ONLY verified span slices via [`Self::span`] and [`Self::verified`]; unverified
-/// alignment-gap and struct-padding bytes are never exposed and never compared. Neither `Copy`
-/// nor `Clone`, and [`Self::release`] consumes `self` to statically revoke read access:
+/// Exposes ONLY verified span slices via [`Self::span`] and [`Self::verified`], each borrowed
+/// from `&self` so no view can outlive [`Self::release`]; unverified alignment-gap and
+/// struct-padding bytes are never exposed and never compared. Neither `Copy` nor `Clone`, and
+/// [`Self::release`] consumes `self` to statically revoke read access:
 ///
 /// ```compile_fail,E0382
 /// use up_wire_native::{ProtectedLease, ReturnTiming};
 /// fn use_after_release(lease: ProtectedLease<'_, '_>) {
 ///     let _released = lease.release(ReturnTiming::Immediate);
 ///     let _ = lease.span(0);
+/// }
+/// ```
+///
+/// ```compile_fail,E0505
+/// use up_wire_native::{ProtectedLease, ReturnTiming};
+/// fn view_outlives_release(lease: ProtectedLease<'_, '_>) {
+///     let view = lease.span(0);
+///     let _released = lease.release(ReturnTiming::Later);
+///     let _ = view.map(|bytes| bytes.len());
 /// }
 /// ```
 #[must_use = "a protected lease must be held or released"]
@@ -396,9 +406,10 @@ impl<'a, 'i> ProtectedLease<'a, 'i> {
         self.lease.header_len()
     }
 
-    /// Verified Profile 1 multi-span view over the exact admitted octets.
+    /// Verified Profile 1 multi-span view over the exact admitted octets, tied to this lease
+    /// borrow so no view can outlive [`Self::release`].
     #[must_use = "inspect the verified spans"]
-    pub const fn verified(&self) -> VerifiedSpans<'i, 'a> {
+    pub const fn verified(&self) -> VerifiedSpans<'_, 'a> {
         self.verified
     }
 
@@ -420,10 +431,10 @@ impl<'a, 'i> ProtectedLease<'a, 'i> {
 
     /// Borrow the verified octets of covered span `index`, or `None` if out of range.
     ///
-    /// Never exposes unverified alignment-gap or struct-padding bytes outside the route's
-    /// pre-shifted spans.
+    /// The returned slice borrows `&self` and cannot outlive [`Self::release`]. Never exposes
+    /// unverified alignment-gap or struct-padding bytes outside the route's pre-shifted spans.
     #[must_use]
-    pub fn span(&self, index: usize) -> Option<&'i [u8]> {
+    pub fn span(&self, index: usize) -> Option<&[u8]> {
         self.verified.span(index)
     }
 
